@@ -1,10 +1,14 @@
 # Thunder Wallpapers & Styles
 
-`com.thunder.styles` — the Thunder OS hub for customization. Step 1: **Wallpapers**. The "Styles" tab lists what comes next
-(Glass, Icons, Clock, Accent, Fonts), greyed out for now.
+`com.thunder.styles` — the Thunder OS hub for customization.
+
+**Home (v2):** OEM-style hub. A big Wallpapers hero card (fanned poster preview) and a 2-column grid of "Soon" cards:
+Lock screen, Always-on display, Fingerprint, Notification sounds, Ringtones, Clock, Icons, Glass, Fonts, Accent colour,
+Themes, Haptics, Animations. Icons are drawn in code (`Glyph` in `UiKit.kt`), so a new card is one line in `HomeActivity.items`.
+Only Wallpapers is live for now.
 
 ## Wallpapers
-Reads the ROM folders (scanned, nothing hard-coded per file):
+Reads the ROM folder (scanned, nothing hard-coded per file):
 
 ```
 /product/media/ThunderWallpapers/<Category>/<Name>/Thunder_<Name>_Light.webp

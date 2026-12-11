@@ -15,14 +15,20 @@
         android:persistent="true">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".HomeActivity"
             android:exported="true"
             android:theme="@style/Theme.Styles">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- also answers "choose a wallpaper" (launcher / Settings can open it) -->
+        </activity>
+
+        <activity
+            android:name=".WallpapersActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Styles">
+            <!-- answers "choose a wallpaper" (launcher / Settings can open it) -->
             <intent-filter>
                 <action android:name="android.intent.action.SET_WALLPAPER" />
                 <category android:name="android.intent.category.DEFAULT" />

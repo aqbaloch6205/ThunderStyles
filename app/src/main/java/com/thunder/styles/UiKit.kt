@@ -17,6 +17,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.MotionEvent
 import java.util.concurrent.Executors
 
 /** Small decoded copies of the wallpapers for the grid (1080 px / 8 = 135 px wide). */
@@ -113,6 +118,7 @@ internal class Segment(
     ctx: Context,
     private val labels: List<String>,
     private val pal: Pal,
+    private val fill: Boolean = true,
     private val onPick: (Int) -> Unit
 ) : LinearLayout(ctx) {
     private val items = ArrayList<TextView>()
@@ -126,12 +132,15 @@ internal class Segment(
         labels.forEachIndexed { i, s ->
             val t = TextView(ctx).apply {
                 text = s
-                textSize = 14f
+                textSize = 13f
+                maxLines = 1
+                setSingleLine()
                 gravity = android.view.Gravity.CENTER
                 setPadding(ctx.dp(16), ctx.dp(8), ctx.dp(16), ctx.dp(8))
                 setOnClickListener { select(i, true) }
             }
-            addView(t, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            if (fill) addView(t, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            else addView(t, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             items.add(t)
         }
         select(0, false)
@@ -144,5 +153,141 @@ internal class Segment(
             t.setTextColor(if (j == i) Color.WHITE else pal.sub)
         }
         if (notify) onPick(i)
+    }
+}
+
+/** Small press-down scale, for cards. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+internal fun View.pressScale() {
+    setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+        false
+    }
+}
+
+internal fun loadThumb(iv: ImageView, f: File?, placeholder: Int) {
+    if (f == null) { iv.tag = null; iv.setImageDrawable(ColorDrawable(placeholder)); return }
+    val key = f.path
+    iv.tag = key
+    val hit = Thumbs.get(key)
+    if (hit != null) iv.setImageBitmap(hit)
+    else {
+        iv.setImageDrawable(ColorDrawable(placeholder))
+        Thumbs.load(f) { bmp -> if (iv.tag == key) iv.setImageBitmap(bmp) }
+    }
+}
+
+/** Line icons drawn in a 24 x 24 box (no emoji, no assets): same weight everywhere. */
+internal class Glyph(ctx: Context, private val kind: String) : View(ctx) {
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = 1.8f
+        strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
+    private val r = RectF()
+
+    override fun onDraw(c: Canvas) {
+        val s = minOf(width, height) / 24f
+        c.save()
+        c.translate((width - 24 * s) / 2f, (height - 24 * s) / 2f)
+        c.scale(s, s)
+        when (kind) {
+            "image" -> {
+                c.drawRoundRect(3f, 4f, 21f, 20f, 3.5f, 3.5f, line)
+                c.drawCircle(8.5f, 9.5f, 1.8f, solid)
+                val p = Path().apply { moveTo(3.5f, 17f); lineTo(9f, 12f); lineTo(13f, 16f); lineTo(15.5f, 13.5f); lineTo(20.5f, 18f) }
+                c.drawPath(p, line)
+            }
+            "lock" -> {
+                c.drawRoundRect(5f, 10.5f, 19f, 21f, 3.5f, 3.5f, line)
+                r.set(8f, 3.5f, 16f, 11.5f)
+                c.drawArc(r, 180f, 180f, false, line)
+                c.drawLine(8f, 7.5f, 8f, 10.5f, line)
+                c.drawLine(16f, 7.5f, 16f, 10.5f, line)
+                c.drawCircle(12f, 15.7f, 1.2f, solid)
+            }
+            "finger" -> {
+                for (rad in floatArrayOf(3f, 6f, 9f)) {
+                    r.set(12f - rad, 13f - rad, 12f + rad, 13f + rad)
+                    c.drawArc(r, 195f, 150f, false, line)
+                }
+                c.drawLine(12f, 11f, 12f, 20f, line)
+                c.drawLine(8.5f, 15f, 8.5f, 19f, line)
+                c.drawLine(15.5f, 15f, 15.5f, 18f, line)
+            }
+            "bell" -> {
+                r.set(6.5f, 4f, 17.5f, 15f)
+                c.drawArc(r, 180f, 180f, false, line)
+                c.drawLine(6.5f, 9.5f, 6.5f, 16f, line)
+                c.drawLine(17.5f, 9.5f, 17.5f, 16f, line)
+                c.drawLine(4.5f, 16.5f, 19.5f, 16.5f, line)
+                r.set(10f, 17.5f, 14f, 21.5f)
+                c.drawArc(r, 0f, 180f, false, line)
+            }
+            "music" -> {
+                c.drawCircle(8f, 18f, 3f, solid)
+                c.drawCircle(17f, 16f, 3f, solid)
+                c.drawLine(11f, 18f, 11f, 5.5f, line)
+                c.drawLine(20f, 16f, 20f, 3.5f, line)
+                c.drawLine(11f, 5.5f, 20f, 3.5f, line)
+            }
+            "sun" -> {
+                c.drawCircle(12f, 12f, 4.2f, line)
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0)
+                    val cs = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
+                    c.drawLine(12f + cs * 7.2f, 12f + sn * 7.2f, 12f + cs * 9.6f, 12f + sn * 9.6f, line)
+                }
+            }
+            "clock" -> {
+                c.drawCircle(12f, 12f, 9f, line)
+                c.drawLine(12f, 12f, 12f, 6.5f, line)
+                c.drawLine(12f, 12f, 16f, 14.2f, line)
+            }
+            "glass" -> {
+                c.drawRoundRect(3.5f, 3.5f, 15f, 15f, 4f, 4f, line)
+                c.drawRoundRect(9f, 9f, 20.5f, 20.5f, 4f, 4f, line)
+            }
+            "icons" -> {
+                c.drawRoundRect(4f, 4f, 10f, 10f, 2.2f, 2.2f, line)
+                c.drawRoundRect(14f, 4f, 20f, 10f, 2.2f, 2.2f, line)
+                c.drawRoundRect(4f, 14f, 10f, 20f, 2.2f, 2.2f, line)
+                c.drawRoundRect(14f, 14f, 20f, 20f, 2.2f, 2.2f, line)
+            }
+            "font" -> {
+                solid.textSize = 14f
+                solid.typeface = Typeface.DEFAULT_BOLD
+                val w = solid.measureText("Aa")
+                c.drawText("Aa", 12f - w / 2f, 17.5f, solid)
+            }
+            "accent" -> {
+                c.drawCircle(12f, 12f, 9f, line)
+                c.drawCircle(8.5f, 10f, 1.5f, solid)
+                c.drawCircle(13f, 7.8f, 1.5f, solid)
+                c.drawCircle(16f, 12f, 1.5f, solid)
+                c.drawCircle(11.5f, 15.5f, 1.5f, solid)
+            }
+            "theme" -> {
+                c.drawCircle(12f, 12f, 9f, line)
+                r.set(3f, 3f, 21f, 21f)
+                c.drawArc(r, 90f, 180f, true, solid)
+            }
+            "haptic" -> {
+                c.drawRoundRect(8f, 3.5f, 16f, 20.5f, 2.5f, 2.5f, line)
+                c.drawLine(4.5f, 8.5f, 4.5f, 15.5f, line)
+                c.drawLine(19.5f, 8.5f, 19.5f, 15.5f, line)
+                c.drawLine(2f, 10.5f, 2f, 13.5f, line)
+                c.drawLine(22f, 10.5f, 22f, 13.5f, line)
+            }
+            "play" -> {
+                c.drawCircle(12f, 12f, 9f, line)
+                val p = Path().apply { moveTo(10f, 8f); lineTo(16f, 12f); lineTo(10f, 16f); close() }
+                c.drawPath(p, solid)
+            }
+        }
+        c.restore()
     }
 }

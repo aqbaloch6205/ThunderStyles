@@ -10,7 +10,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -38,10 +37,7 @@ class PreviewActivity : Activity() {
         }
         design = d
         night = intent.getBooleanExtra("night", isNight(this))
-        window.insetsController?.setSystemBarsAppearance(
-            0,
-            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        )
+        barsFor(true)
 
         val dark = Pal(true)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -67,7 +63,7 @@ class PreviewActivity : Activity() {
         // ---- bottom panel ----
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(0xD9101218.toInt(), 28)
+            background = rounded(0xE6101218.toInt(), 32)
             setPadding(dp(18), dp(16), dp(18), dp(14))
             isClickable = true
         }
@@ -115,20 +111,33 @@ class PreviewActivity : Activity() {
         panel.addView(buttons)
 
         val p = Prefs.of(this)
-        val auto = Switch(this).apply {
+        panel.addView(View(this).apply { setBackgroundColor(0x1FFFFFFF) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(14); bottomMargin = dp(12)
+            })
+        val autoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val autoText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        autoText.addView(TextView(this).apply {
             text = "Auto light / dark"
-            textSize = 14f
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setPadding(0, dp(14), 0, 0)
+        })
+        autoText.addView(TextView(this).apply {
+            text = "Light picture by day, Dark picture in dark theme"
+            textSize = 12f
+            setTextColor(0x99FFFFFF.toInt())
+            setPadding(0, dp(2), 0, 0)
+        })
+        autoRow.addView(autoText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        autoRow.addView(Switch(this).apply {
             isChecked = p.getBoolean("auto_on", false) && p.getString("auto_id", null) == design.id
             setOnCheckedChangeListener { _, on -> setAuto(on) }
-        }
-        panel.addView(auto)
-        panel.addView(TextView(this).apply {
-            text = "Light picture in light theme, Dark picture in dark theme (home + lock)."
-            textSize = 11f
-            setTextColor(0x99FFFFFF.toInt())
         })
+        panel.addView(autoRow)
 
         root.addView(panel, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM

@@ -36,3 +36,12 @@ internal class Pal(val night: Boolean) {
     val chip = if (night) 0xFF1E212B.toInt() else 0xFFE4E8F1.toInt()
     val accent = 0xFF5B7CFF.toInt()
 }
+
+internal fun android.app.Activity.barsFor(night: Boolean) {
+    val m = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+        android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+    window.insetsController?.setSystemBarsAppearance(if (night) 0 else m, m)
+}
+
+internal fun blend(a: Int, b: Int, t: Float): Int =
+    android.animation.ArgbEvaluator().evaluate(t, a, b) as Int
