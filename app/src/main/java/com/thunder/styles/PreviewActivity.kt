@@ -95,11 +95,11 @@ class PreviewActivity : Activity() {
         designs = all
         index = start
         night = intent.getBooleanExtra("night", isNight(this))
-        barsFor(true)
 
         val prefs = Prefs.of(this)
         buildUi(prefs.getInt("target", 2).coerceIn(0, 2))
         setContentView(host)
+        barsFor(true)
 
         refresh()
         onPageSettled(animateText = false)
@@ -471,7 +471,7 @@ class PreviewActivity : Activity() {
         back.toneTo(Luma.tone(l.topLeft), animate)
         val st = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         val nv = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(
+        window.decorView.windowInsetsController?.setSystemBarsAppearance(
             (if (l.top > 0.55f) st else 0) or (if (l.nav > 0.55f) nv else 0), st or nv
         )
     }

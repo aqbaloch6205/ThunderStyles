@@ -41,7 +41,8 @@ internal class Pal(val night: Boolean) {
 internal fun android.app.Activity.barsFor(night: Boolean) {
     val m = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
         android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-    window.insetsController?.setSystemBarsAppearance(if (night) 0 else m, m)
+    // decorView first: window.insetsController is null until the decor exists (it used to be created by actionBar?.hide())
+    window.decorView.windowInsetsController?.setSystemBarsAppearance(if (night) 0 else m, m)
 }
 
 internal fun blend(a: Int, b: Int, t: Float): Int =
