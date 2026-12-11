@@ -25,6 +25,7 @@ class PreviewActivity : Activity() {
     private var shownPath: String? = null
     private lateinit var image: ImageView
     private lateinit var panel: LinearLayout
+    private lateinit var back: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,22 +49,18 @@ class PreviewActivity : Activity() {
         }
         root.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val back = TextView(this).apply {
-            text = "‹"
-            textSize = 28f
+        back = GlassBox(this, 22, image, 96).apply {
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = rounded(0x66000000, 100)
             setOnClickListener { finish() }
+            addView(Glyph(this@PreviewActivity, "back"), LinearLayout.LayoutParams(dp(24), dp(24)))
         }
         root.addView(back, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply {
             setMargins(dp(14), dp(10), 0, 0)
         })
 
         // ---- bottom panel ----
-        panel = LinearLayout(this).apply {
+        panel = GlassBox(this, 32, image, 118).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(0xE6101218.toInt(), 32)
             setPadding(dp(18), dp(16), dp(18), dp(14))
             isClickable = true
         }
@@ -80,7 +77,7 @@ class PreviewActivity : Activity() {
             setPadding(0, 0, 0, dp(12))
         })
 
-        val seg = Segment(this, listOf("Light", "Dark"), dark) { i ->
+        val seg = Segment(this, listOf("Light", "Dark"), dark, true, 0x2EFFFFFF) { i ->
             night = i == 1
             showVariant()
         }
@@ -160,13 +157,18 @@ class PreviewActivity : Activity() {
         val f = design.file(night) ?: return
         val path = f.path
         shownPath = path
-        Thumbs.get(path)?.let { image.setImageBitmap(it) }   // blurry stand-in until the full picture is decoded
+        Thumbs.get(path)?.let { image.setImageBitmap(it); refreshGlass() }   // stand-in until the full picture is decoded
         Thread {
             val bmp = try { BitmapFactory.decodeFile(path) } catch (t: Throwable) { null }
             runOnUiThread {
-                if (!isDestroyed && shownPath == path && bmp != null) image.setImageBitmap(bmp)
+                if (!isDestroyed && shownPath == path && bmp != null) { image.setImageBitmap(bmp); refreshGlass() }
             }
         }.start()
+    }
+
+    private fun refreshGlass() {
+        panel.invalidate()
+        back.invalidate()
     }
 
     private fun togglePanel() {

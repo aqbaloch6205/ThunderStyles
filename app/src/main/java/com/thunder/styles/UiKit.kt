@@ -17,6 +17,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
+import android.graphics.LinearGradient
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.Shader
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -120,6 +124,7 @@ internal class Segment(
     private val labels: List<String>,
     private val pal: Pal,
     private val fill: Boolean = true,
+    private val track: Int = pal.chip,
     private val onPick: (Int) -> Unit
 ) : LinearLayout(ctx) {
     private val items = ArrayList<TextView>()
@@ -128,7 +133,7 @@ internal class Segment(
 
     init {
         orientation = HORIZONTAL
-        background = ctx.rounded(pal.chip, 100)
+        background = ctx.rounded(track, 100)
         setPadding(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
         labels.forEachIndexed { i, s ->
             val t = TextView(ctx).apply {
@@ -182,12 +187,12 @@ internal fun loadThumb(iv: ImageView, f: File?, placeholder: Int) {
 }
 
 /** Line icons drawn in a 24 x 24 box (no emoji, no assets): same weight everywhere. */
-internal class Glyph(ctx: Context, private val kind: String) : View(ctx) {
+internal class Glyph(ctx: Context, private val kind: String, tint: Int = Color.WHITE) : View(ctx) {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = 1.8f
+        style = Paint.Style.STROKE; color = tint; strokeWidth = 1.8f
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
-    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.WHITE }
+    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = tint }
     private val r = RectF()
 
     override fun onDraw(c: Canvas) {
@@ -196,6 +201,12 @@ internal class Glyph(ctx: Context, private val kind: String) : View(ctx) {
         c.translate((width - 24 * s) / 2f, (height - 24 * s) / 2f)
         c.scale(s, s)
         when (kind) {
+            "back" -> {
+                // bounding box is centred on (12, 12), so it sits in the middle of its circle
+                line.strokeWidth = 2.3f
+                val p = Path().apply { moveTo(15f, 5.5f); lineTo(9f, 12f); lineTo(15f, 18.5f) }
+                c.drawPath(p, line)
+            }
             "image" -> {
                 c.drawRoundRect(3f, 4f, 21f, 20f, 3.5f, 3.5f, line)
                 c.drawCircle(8.5f, 9.5f, 1.8f, solid)
@@ -283,6 +294,12 @@ internal class Glyph(ctx: Context, private val kind: String) : View(ctx) {
                 c.drawLine(2f, 10.5f, 2f, 13.5f, line)
                 c.drawLine(22f, 10.5f, 22f, 13.5f, line)
             }
+            "bar" -> {
+                c.drawRoundRect(3f, 6f, 21f, 18f, 3.5f, 3.5f, line)
+                c.drawLine(6.5f, 10f, 9.5f, 10f, line)
+                c.drawLine(14f, 10f, 17.5f, 10f, line)
+                c.drawLine(6.5f, 14f, 17.5f, 14f, line)
+            }
             "play" -> {
                 c.drawCircle(12f, 12f, 9f, line)
                 val p = Path().apply { moveTo(10f, 8f); lineTo(16f, 12f); lineTo(10f, 16f); close() }
@@ -302,5 +319,57 @@ internal fun View.pressDim() {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().alpha(1f).setDuration(140).start()
         }
         false
+    }
+}
+
+/**
+ * Frosted glass: blurs [source] (the picture behind it) through a RenderNode, adds a dark tint, a top sheen and a rim that
+ * fades out downward. Same recipe as the engine's dock glass.
+ */
+internal class GlassBox(ctx: Context, cornerDp: Int, private val source: View, private val tintAlpha: Int = 118) : LinearLayout(ctx) {
+    private val corner = ctx.dp(cornerDp).toFloat()
+    private val node = RenderNode("glassbox").apply {
+        setRenderEffect(RenderEffect.createBlurEffect(42f, 42f, Shader.TileMode.CLAMP))
+    }
+    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val rect = RectF()
+
+    init {
+        setWillNotDraw(false)
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: Outline) {
+                o.setRoundRect(0, 0, v.width, v.height, corner)
+            }
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (!canvas.isHardwareAccelerated || width == 0 || height == 0) return
+        node.setPosition(0, 0, width, height)
+        val rec = node.beginRecording()
+        try {
+            rec.translate(-x, -y)
+            source.draw(rec)
+        } finally {
+            node.endRecording()
+        }
+        canvas.drawRenderNode(node)
+        canvas.drawColor(Color.argb(tintAlpha, 14, 16, 24))
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val d = resources.displayMetrics.density
+        sheenPaint.shader = LinearGradient(0f, 0f, 0f, minOf(h * 0.55f, 36f * d), Color.argb(40, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        rect.set(0f, 0f, w, h)
+        canvas.drawRoundRect(rect, corner, corner, sheenPaint)
+        rimPaint.strokeWidth = d
+        rimPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(Color.argb(90, 255, 255, 255), Color.argb(14, 255, 255, 255), Color.argb(34, 255, 255, 255)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
+        rect.set(d / 2, d / 2, w - d / 2, h - d / 2)
+        canvas.drawRoundRect(rect, corner - d / 2, corner - d / 2, rimPaint)
     }
 }

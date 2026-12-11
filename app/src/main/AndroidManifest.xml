@@ -18,9 +18,11 @@
             android:name=".HomeActivity"
             android:exported="true"
             android:theme="@style/Theme.Styles">
+            <!-- no LAUNCHER category: not an app-drawer app. The engine's home edit bar ("Wallpaper & style") opens it,
+                 or: adb shell am start -n com.thunder.styles/.HomeActivity -->
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="com.thunder.styles.action.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

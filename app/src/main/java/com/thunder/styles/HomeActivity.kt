@@ -20,29 +20,23 @@ import android.widget.Toast
 class HomeActivity : Activity() {
     private lateinit var pal: Pal
 
-    private class Item(val title: String, val sub: String, val kind: String, val color: Int)
-    private class Group(val title: String, val items: List<Item>)
+    private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int)
 
-    private val groups = listOf(
-        Group("Display", listOf(
-            Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF5B7CFF.toInt()),
-            Item("Always-on display", "Styles, clocks and schedule", "sun", 0xFFFF9F43.toInt()),
-            Item("Clock", "Home and lock clock styles", "clock", 0xFF2EC4A0.toInt()),
-            Item("Fingerprint", "Unlock animations and icon styles", "finger", 0xFF3A9BFF.toInt())
-        )),
-        Group("Sound and feel", listOf(
-            Item("Notification sounds", "Tones for messages and alerts", "bell", 0xFFFF6B8A.toInt()),
-            Item("Ringtones", "Call tones and per-contact sounds", "music", 0xFF8E63FF.toInt()),
-            Item("Haptics", "Vibration feel and strength", "haptic", 0xFF34C38F.toInt())
-        )),
-        Group("Look", listOf(
-            Item("Themes", "Complete looks in one tap", "theme", 0xFF5C6BC0.toInt()),
-            Item("Icons", "Shape, size and badges", "icons", 0xFF4F8DFF.toInt()),
-            Item("Glass", "Blur, refraction and rim", "glass", 0xFF2FB6E8.toInt()),
-            Item("Fonts", "System font and weight", "font", 0xFFFF8A4C.toInt()),
-            Item("Accent colour", "System and widget tints", "accent", 0xFFE5589A.toInt()),
-            Item("Animations", "App open, close and transitions", "play", 0xFFF5A524.toInt())
-        ))
+    private val items = listOf(
+        Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt()),
+        Item("Always-on display", "Styles, clocks and schedule", "sun", 0xFFFFA24C.toInt(), 0xFFFF6B6B.toInt()),
+        Item("Fingerprint", "Unlock animations and icon styles", "finger", 0xFF2EC4B6.toInt(), 0xFF3A86FF.toInt()),
+        Item("Notification sounds", "Tones for messages and alerts", "bell", 0xFFFF6B9A.toInt(), 0xFFFF8E5E.toInt()),
+        Item("Ringtones", "Call tones and per-contact sounds", "music", 0xFF8E63FF.toInt(), 0xFF5B7CFF.toInt()),
+        Item("Clock", "Home and lock clock styles", "clock", 0xFF3DDC97.toInt(), 0xFF2EC4B6.toInt()),
+        Item("Icons", "Shape, size and badges", "icons", 0xFF5B7CFF.toInt(), 0xFF38BDF8.toInt()),
+        Item("Glass", "Blur, refraction and rim", "glass", 0xFF38BDF8.toInt(), 0xFF8E63FF.toInt()),
+        Item("Fonts", "System font and weight", "font", 0xFFFF8E5E.toInt(), 0xFFFFC85E.toInt()),
+        Item("Accent colour", "System and widget tints", "accent", 0xFFFF5E8A.toInt(), 0xFF8E63FF.toInt()),
+        Item("Themes", "Complete looks in one tap", "theme", 0xFF475569.toInt(), 0xFF6C7BFF.toInt()),
+        Item("Haptics", "Vibration feel and strength", "haptic", 0xFF3DDC97.toInt(), 0xFF5B7CFF.toInt()),
+        Item("Animations", "App open, close and transitions", "play", 0xFFFFA24C.toInt(), 0xFFFF5E8A.toInt()),
+        Item("Status bar", "Layout, icons and battery style", "bar", 0xFF38BDF8.toInt(), 0xFF3A86FF.toInt())
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,7 +49,7 @@ class HomeActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(28))
+            setPadding(dp(18), dp(12), dp(18), dp(28))
         }
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -70,31 +64,54 @@ class HomeActivity : Activity() {
         }
 
         col.addView(TextView(this).apply {
-            text = "Styles"
-            textSize = 34f
+            text = "THUNDER OS"
+            textSize = 12f
+            letterSpacing = 0.18f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(pal.text)
-            setPadding(dp(8), dp(28), 0, 0)
+            setTextColor(pal.accent)
+            setPadding(dp(4), dp(20), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = "Make Thunder OS yours"
+            text = "Styles"
+            textSize = 36f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(pal.text)
+            setPadding(dp(4), 0, 0, 0)
+        })
+        col.addView(TextView(this).apply {
+            text = "Make your phone yours"
             textSize = 14f
             setTextColor(pal.sub)
-            setPadding(dp(8), dp(2), 0, dp(18))
+            setPadding(dp(4), dp(2), 0, dp(18))
         })
 
         col.addView(hero(designs, night), LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(172)
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(184)
         ))
 
-        for (g in groups) {
-            col.addView(TextView(this).apply {
-                text = g.title
-                textSize = 13f
-                setTextColor(pal.sub)
-                setPadding(dp(10), dp(24), 0, dp(8))
+        col.addView(TextView(this).apply {
+            text = "Personalise"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(pal.sub)
+            setPadding(dp(4), dp(24), 0, dp(10))
+        })
+
+        var i = 0
+        while (i < items.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(card(items[i], night), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                rightMargin = dp(6)
             })
-            col.addView(group(g))
+            if (i + 1 < items.size) {
+                row.addView(card(items[i + 1], night), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    leftMargin = dp(6)
+                })
+            }
+            col.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) })
+            i += 2
         }
 
         col.addView(TextView(this).apply {
@@ -102,7 +119,7 @@ class HomeActivity : Activity() {
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(pal.sub)
-            setPadding(0, dp(26), 0, 0)
+            setPadding(0, dp(14), 0, 0)
         })
 
         setContentView(root)
@@ -116,121 +133,115 @@ class HomeActivity : Activity() {
     private fun hero(designs: List<Design>, night: Boolean): View {
         val card = FrameLayout(this).apply {
             background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(blend(pal.card, pal.accent, if (night) 0.16f else 0.10f), pal.card)
-            ).apply { cornerRadius = dp(28).toFloat() }
+                GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF4F6BFF.toInt(), 0xFF8E63FF.toInt())
+            ).apply { cornerRadius = dp(30).toFloat() }
             clipToOutline = true
             setOnClickListener { openWallpapers() }
             pressScale()
         }
 
+        // three posters, fanned, cropped by the card; kept clear of the text on the left
+        val picks = designs.groupBy { it.category }.values.map { it.first() }.take(3)
+        val specs = listOf(Triple(-7f, 108, 28), Triple(2f, 56, 14), Triple(8f, -4, 36))
+        for (k in listOf(0, 2, 1)) {
+            if (k >= picks.size) continue
+            val (rot, endM, topM) = specs[k]
+            val p = Poster(this).apply {
+                rotation = rot
+                elevation = dp(6).toFloat()
+            }
+            loadThumb(p, picks[k].file(night), 0x33FFFFFF)
+            card.addView(p, FrameLayout.LayoutParams(dp(74), dp(169), Gravity.END or Gravity.TOP).apply {
+                rightMargin = dp(endM)
+                topMargin = dp(topM)
+            })
+        }
+
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(16), dp(8), dp(16))
+            setPadding(dp(22), dp(18), dp(4), dp(18))
         }
         left.addView(TextView(this).apply {
             text = "Wallpapers"
-            textSize = 24f
+            textSize = 25f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(pal.text)
+            setTextColor(Color.WHITE)
+            maxLines = 1
         })
         left.addView(TextView(this).apply {
-            text = "${designs.size} designs, light and dark"
+            text = "${designs.size} designs\nLight and dark"
             textSize = 13f
-            setTextColor(pal.sub)
-            setPadding(0, dp(2), 0, dp(14))
+            setTextColor(0xCCFFFFFF.toInt())
+            setPadding(0, dp(3), 0, dp(16))
         })
         left.addView(TextView(this).apply {
             text = "Browse"
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            background = rounded(pal.accent, 100)
-            setPadding(dp(20), dp(8), dp(20), dp(8))
+            setTextColor(0xFF3F55E8.toInt())
+            background = rounded(Color.WHITE, 100)
+            setPadding(dp(20), dp(9), dp(20), dp(9))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        card.addView(left, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.40f).toInt(), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
-
-        // three posters, one per first categories, calm and straight
-        val picks = designs.groupBy { it.category }.values.map { it.first() }.take(3)
-        val strip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, dp(18), 0)
-        }
-        picks.forEachIndexed { i, d ->
-            val p = Poster(this).apply { translationY = if (i == 1) -dp(6).toFloat() else dp(6).toFloat() }
-            loadThumb(p, d.file(night), pal.chip)
-            strip.addView(p, LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (i > 0) leftMargin = dp(8)
-            })
-        }
-        card.addView(strip, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END
-        ))
+        card.addView(left, FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.44f).toInt(), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
         return card
     }
 
-    /** ColorOS-style grouped list: one rounded surface, rows split by hairlines. */
-    private fun group(g: Group): View {
+    private fun card(item: Item, night: Boolean): View {
+        val bg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(blend(pal.card, item.c1, if (night) 0.18f else 0.12f), pal.card)
+        ).apply {
+            cornerRadius = dp(26).toFloat()
+            setStroke(dp(1), blend(pal.card, item.c1, if (night) 0.30f else 0.22f))
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(pal.card, 24)
-            clipToOutline = true
-        }
-        g.items.forEachIndexed { i, item ->
-            box.addView(row(item))
-            if (i < g.items.size - 1) {
-                box.addView(View(this).apply { setBackgroundColor(blend(pal.card, pal.sub, 0.16f)) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { leftMargin = dp(70) })
-            }
-        }
-        return box
-    }
-
-    private fun row(item: Item): View {
-        val r = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(13), dp(16), dp(13))
+            background = bg
+            minimumHeight = dp(150)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             setOnClickListener {
                 Toast.makeText(this@HomeActivity, "${item.title}: coming soon", Toast.LENGTH_SHORT).show()
             }
-            pressDim()
+            pressScale()
         }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val badge = FrameLayout(this).apply {
-            background = rounded(item.color, 13)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(item.c1, item.c2))
+                .apply { cornerRadius = dp(16).toFloat() }
         }
-        badge.addView(Glyph(this, item.kind), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-        r.addView(badge, LinearLayout.LayoutParams(dp(40), dp(40)))
-
-        val texts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, dp(8), 0)
-        }
-        texts.addView(TextView(this).apply {
+        badge.addView(Glyph(this, item.kind), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        top.addView(badge, LinearLayout.LayoutParams(dp(46), dp(46)))
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(TextView(this).apply {
+            text = "Soon"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(pal.sub)
+            background = rounded(blend(pal.card, pal.sub, 0.14f), 100)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(top)
+        box.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        box.addView(TextView(this).apply {
             text = item.title
             textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(pal.text)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(12), 0, 0)
         })
-        texts.addView(TextView(this).apply {
+        // always two lines high, so the titles of neighbouring cards line up
+        box.addView(TextView(this).apply {
             text = item.sub
             textSize = 12f
             setTextColor(pal.sub)
-            maxLines = 1
+            minLines = 2
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(1), 0, 0)
+            setPadding(0, dp(2), 0, 0)
         })
-        r.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        r.addView(TextView(this).apply {
-            text = "Soon"
-            textSize = 12f
-            setTextColor(pal.sub)
-            background = rounded(pal.chip, 100)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-        })
-        return r
+        return box
     }
 }

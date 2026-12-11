@@ -42,14 +42,12 @@ class WallpapersActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(6))
         }
-        bar.addView(TextView(this).apply {
-            text = "‹"
-            textSize = 26f
-            gravity = Gravity.CENTER
-            setTextColor(pal.text)
+        bar.addView(android.widget.FrameLayout(this).apply {
             background = rounded(pal.chip, 100)
             setOnClickListener { finish() }
             pressScale()
+            addView(Glyph(this@WallpapersActivity, "back", pal.text),
+                android.widget.FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         bar.addView(TextView(this).apply {
             text = "Wallpapers"

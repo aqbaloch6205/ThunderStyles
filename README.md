@@ -2,9 +2,13 @@
 
 `com.thunder.styles` — the Thunder OS hub for customization.
 
-**Home (v3, ColorOS-style):** big Styles title, a calm Wallpapers hero card (three posters), then grouped list cards
-(Display / Sound and feel / Look) with flat coloured icon squircles and a "Soon" tag on every row. Icons are drawn in code
-(`Glyph` in `UiKit.kt`); a new row is one line in `HomeActivity.groups`. Only Wallpapers is live for now.
+**Home:** big Styles title, a Wallpapers hero card (three fanned posters) and a 2-column grid of "Soon" cards (Lock screen,
+Always-on display, Fingerprint, Notification sounds, Ringtones, Clock, Icons, Glass, Fonts, Accent colour, Themes, Haptics,
+Animations, Status bar). Icons are drawn in code (`Glyph` in `UiKit.kt`); a new card is one line in `HomeActivity.items`.
+Only Wallpapers is live for now. The preview screen (and its back button) is frosted glass (`GlassBox`).
+
+**System app, no app-drawer icon:** `HomeActivity` has no LAUNCHER category. The engine's home edit bar ("Wallpaper & style")
+opens it. Manual: `adb shell am start -n com.thunder.styles/.HomeActivity`.
 
 **Launcher icon:** two wallpaper cards (tilted back, white front with sun and hills) on a Thunder blue-violet gradient,
 with a themed (monochrome) version.
