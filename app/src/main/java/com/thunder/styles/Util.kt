@@ -1,0 +1,38 @@
+package com.thunder.styles
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.util.Log
+
+internal object Log2 {
+    const val TAG = "ThunderStyles"
+    fun i(m: String) { Log.i(TAG, m) }
+    fun e(m: String, t: Throwable? = null) { if (t == null) Log.e(TAG, m) else Log.e(TAG, m, t) }
+}
+
+internal object Prefs {
+    fun of(c: Context): SharedPreferences = c.getSharedPreferences("styles", Context.MODE_PRIVATE)
+}
+
+internal fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+internal fun Context.rounded(color: Int, radiusDp: Int): GradientDrawable =
+    GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
+    }
+
+internal fun isNight(c: Context): Boolean =
+    (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+/** Colours of the app UI (follows the system light / dark theme). */
+internal class Pal(val night: Boolean) {
+    val bg = if (night) 0xFF0D0E13.toInt() else 0xFFF2F4F9.toInt()
+    val card = if (night) 0xFF181A22.toInt() else 0xFFFFFFFF.toInt()
+    val text = if (night) 0xFFF1F3F8.toInt() else 0xFF14161C.toInt()
+    val sub = if (night) 0xFF9AA1B2.toInt() else 0xFF5C6475.toInt()
+    val chip = if (night) 0xFF1E212B.toInt() else 0xFFE4E8F1.toInt()
+    val accent = 0xFF5B7CFF.toInt()
+}
