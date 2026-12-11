@@ -121,48 +121,19 @@ internal class GlassBox(ctx: Context, cornerDp: Int, private val source: View) :
 }
 
 /**
- * Static frosted look for list sections and cards (the picture behind them is the [Aurora] backdrop):
- * translucent fill, a soft top sheen, a hairline and a light rim.
+ * Clean OEM card for list sections: flat solid fill, big radius, no gradient, sheen or rim
+ * (white on the light grey page, dark grey on black). [tint] / [tintAmt] are kept for call sites but ignored.
  */
 internal class FrostDrawable(
     ctx: Context,
-    private val night: Boolean,
+    night: Boolean,
     radiusDp: Int,
-    private val tint: Int = 0,
-    private val tintAmt: Float = 0f
+    @Suppress("UNUSED_PARAMETER") tint: Int = 0,
+    @Suppress("UNUSED_PARAMETER") tintAmt: Float = 0f
 ) : Drawable() {
     private val radius = ctx.dp(radiusDp).toFloat()
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Pal(night).card }
     private val rect = RectF()
-
-    init {
-        val alpha = if (night) 0x1E else 0xB0
-        val rgb = if (tintAmt > 0f) blend(0xFFFFFFFF.toInt(), tint or 0xFF000000.toInt(), tintAmt) else 0xFFFFFFFF.toInt()
-        fill.color = (rgb and 0x00FFFFFF) or (alpha shl 24)
-        hair.strokeWidth = d
-        hair.color = if (night) Color.argb(0x40, 0, 0, 0) else Color.argb(0x1A, 20, 30, 60)
-        rim.strokeWidth = d
-    }
-
-    override fun onBoundsChange(b: android.graphics.Rect) {
-        sheen.shader = LinearGradient(
-            0f, b.top.toFloat(), 0f, b.top + minOf(b.height() * 0.6f, 120f * d),
-            if (night) Color.argb(0x26, 255, 255, 255) else Color.argb(0xC0, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
-        )
-        rim.shader = LinearGradient(
-            0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
-            intArrayOf(
-                if (night) Color.argb(0x55, 255, 255, 255) else Color.argb(0xFF, 255, 255, 255),
-                if (night) Color.argb(0x10, 255, 255, 255) else Color.argb(0x80, 255, 255, 255),
-                if (night) Color.argb(0x28, 255, 255, 255) else Color.argb(0xC0, 255, 255, 255)
-            ),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
-        )
-    }
 
     override fun draw(c: Canvas) {
         val b = bounds
@@ -170,11 +141,6 @@ internal class FrostDrawable(
         val r = minOf(radius, b.width() / 2f, b.height() / 2f)
         rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
         c.drawRoundRect(rect, r, r, fill)
-        c.drawRoundRect(rect, r, r, sheen)
-        rect.set(b.left + d / 2, b.top + d / 2, b.right - d / 2, b.bottom - d / 2)
-        c.drawRoundRect(rect, r - d / 2, r - d / 2, hair)
-        rect.set(b.left + d * 1.5f, b.top + d * 1.5f, b.right - d * 1.5f, b.bottom - d * 1.5f)
-        c.drawRoundRect(rect, r - d * 1.5f, r - d * 1.5f, rim)
     }
 
     override fun setAlpha(alpha: Int) {}
@@ -183,32 +149,7 @@ internal class FrostDrawable(
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
-/** Soft colour glow behind the list screens: gives the frosted sections something to frost. */
-internal class Aurora(ctx: Context, private val night: Boolean) : View(ctx) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bg = Pal(night).bg
-    private var blobs: Array<RadialGradient> = emptyArray()
-
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        if (w == 0 || h == 0) return
-        fun glow(cx: Float, cy: Float, r: Float, rgb: Int, a: Int) =
-            RadialGradient(cx, cy, r, (rgb and 0x00FFFFFF) or (a shl 24), rgb and 0x00FFFFFF, Shader.TileMode.CLAMP)
-        val wf = w.toFloat()
-        val hf = h.toFloat()
-        val k = if (night) 1f else 0.85f
-        blobs = arrayOf(
-            glow(wf * 0.08f, hf * 0.05f, wf * 0.95f, 0x4C6EF5, if (night) 0x55 else 0x50),
-            glow(wf * 1.00f, hf * 0.38f, wf * 0.85f, 0x9B6BFF, (0x3C * k).toInt()),
-            glow(wf * 0.10f, hf * 0.78f, wf * 0.90f, 0x38BDF8, (0x34 * k).toInt()),
-            glow(wf * 0.95f, hf * 1.02f, wf * 0.80f, 0xFF7AA8, (0x2C * k).toInt())
-        )
-    }
-
-    override fun onDraw(c: Canvas) {
-        c.drawColor(bg)
-        for (g in blobs) {
-            paint.shader = g
-            c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        }
-    }
+/** Page background: flat, clean OEM colour (no gradient). Kept as a view so the screens need no other change. */
+internal class Aurora(ctx: Context, night: Boolean) : View(ctx) {
+    init { setBackgroundColor(Pal(night).bg) }
 }

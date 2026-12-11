@@ -29,8 +29,8 @@ internal fun isNight(c: Context): Boolean =
 
 /** Colours of the app UI (follows the system light / dark theme). */
 internal class Pal(val night: Boolean) {
-    val bg = if (night) 0xFF0A0A0D.toInt() else 0xFFF1F3F9.toInt()
-    val card = if (night) 0xFF1B1C21.toInt() else 0xFFFFFFFF.toInt()
+    val bg = if (night) 0xFF000000.toInt() else 0xFFF2F3F5.toInt()
+    val card = if (night) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt()
     val text = if (night) 0xFFF6F7FB.toInt() else 0xFF0E1016.toInt()
     // sub text: higher contrast than before (>= 4.5:1 on the frosted cards)
     val sub = if (night) 0xFFB4BBCB.toInt() else 0xFF4A5164.toInt()
