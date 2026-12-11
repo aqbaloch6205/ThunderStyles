@@ -4,7 +4,7 @@
 (Glass, Icons, Clock, Accent, Fonts), greyed out for now.
 
 ## Wallpapers
-Reads the ROM folder (scanned, nothing hard-coded per file):
+Reads the ROM folders (scanned, nothing hard-coded per file):
 
 ```
 /product/media/ThunderWallpapers/<Category>/<Name>/Thunder_<Name>_Light.webp
