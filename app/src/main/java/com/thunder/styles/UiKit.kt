@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
 
 /** Small decoded copies of the wallpapers for the grid (1080 px / 8 = 135 px wide). */
 internal object Thumbs {
-    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    private val cache = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val pool = Executors.newFixedThreadPool(3)
@@ -36,7 +36,7 @@ internal object Thumbs {
 
     fun load(f: File, cb: (Bitmap) -> Unit) {
         pool.execute {
-            val o = BitmapFactory.Options().apply { inSampleSize = 8 }
+            val o = BitmapFactory.Options().apply { inSampleSize = 4 }
             val b = try { BitmapFactory.decodeFile(f.path, o) } catch (t: Throwable) { null }
             if (b != null) {
                 cache.put(f.path, b)
@@ -65,7 +65,7 @@ internal class Poster(ctx: Context) : ImageView(ctx) {
 }
 
 /** Grid cell: poster + name + category. */
-internal class Tile(ctx: Context, private val pal: Pal) : LinearLayout(ctx) {
+internal class Tile(ctx: Context, private val pal: Pal, private val showSub: Boolean = true) : LinearLayout(ctx) {
     private val poster = Poster(ctx)
     private val title = TextView(ctx)
     private val sub = TextView(ctx)
@@ -95,6 +95,7 @@ internal class Tile(ctx: Context, private val pal: Pal) : LinearLayout(ctx) {
     fun bind(d: Design, night: Boolean) {
         title.text = d.title
         sub.text = d.categoryTitle
+        sub.visibility = if (showSub) View.VISIBLE else View.GONE
         val f = d.file(night)
         if (f == null) {
             poster.tag = null
@@ -289,5 +290,17 @@ internal class Glyph(ctx: Context, private val kind: String) : View(ctx) {
             }
         }
         c.restore()
+    }
+}
+
+/** Soft dim while a list row is pressed. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+internal fun View.pressDim() {
+    setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> v.animate().alpha(0.55f).setDuration(60).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().alpha(1f).setDuration(140).start()
+        }
+        false
     }
 }

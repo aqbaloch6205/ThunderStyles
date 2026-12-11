@@ -2,31 +2,21 @@ package com.thunder.styles
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.widget.BaseAdapter
-import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class WallpapersActivity : Activity() {
-    private var designs: List<Design> = emptyList()
-    private var shown: List<Design> = emptyList()
-    private var category: String? = null
     private var variantNight = false
     private lateinit var pal: Pal
-    private lateinit var tiles: TileAdapter
-    private lateinit var count: TextView
-    private lateinit var chips: LinearLayout
-    private lateinit var grid: GridView
-    private lateinit var empty: TextView
+    private val bound = ArrayList<Pair<Tile, Design>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,7 +24,7 @@ class WallpapersActivity : Activity() {
         val uiNight = isNight(this)
         variantNight = uiNight
         pal = Pal(uiNight)
-        designs = WallRepo.load()
+        val designs = WallRepo.load()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -46,11 +36,11 @@ class WallpapersActivity : Activity() {
             WindowInsets.CONSUMED
         }
 
-        // ---- top bar ----
+        // ---- top bar: back, title, Light / Dark ----
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(20), dp(4))
+            setPadding(dp(16), dp(12), dp(16), dp(6))
         }
         bar.addView(TextView(this).apply {
             text = "‹"
@@ -63,104 +53,83 @@ class WallpapersActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         bar.addView(TextView(this).apply {
             text = "Wallpapers"
-            textSize = 26f
+            textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(pal.text)
             setPadding(dp(14), 0, 0, 0)
-        })
-        root.addView(bar)
-
-        // ---- category chips ----
-        chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            setPadding(dp(16), dp(10), dp(16), dp(4))
-            addView(chips)
-        })
-
-        // ---- count + Light / Dark ----
-        count = TextView(this).apply {
-            textSize = 13f
-            setTextColor(pal.sub)
-        }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val variant = Segment(this, listOf("Light", "Dark"), pal, false) { i ->
             variantNight = i == 1
-            tiles.notifyDataSetChanged()
+            bound.forEach { (t, d) -> t.bind(d, variantNight) }
         }
         variant.select(if (variantNight) 1 else 0, false)
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(2))
-            addView(count, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(variant)
-        })
+        bar.addView(variant)
+        root.addView(bar)
 
-        // ---- grid ----
-        tiles = TileAdapter()
-        grid = GridView(this).apply {
-            numColumns = 3
-            horizontalSpacing = dp(10)
-            verticalSpacing = dp(16)
-            stretchMode = GridView.STRETCH_COLUMN_WIDTH
-            clipToPadding = false
-            setPadding(dp(16), dp(10), dp(16), dp(24))
-            selector = ColorDrawable(Color.TRANSPARENT)
+        if (designs.isEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "No wallpapers found.\n\nThe ROM keeps them in:\n${WallRepo.ROM_ROOT}\n\n" +
+                    "Quick test without flashing (adb push the folder):\n${WallRepo.DEV_ROOT}"
+                textSize = 14f
+                setTextColor(pal.sub)
+                setPadding(dp(24), dp(32), dp(24), dp(24))
+            })
+            setContentView(root)
+            barsFor(uiNight)
+            return
+        }
+
+        // ---- one section per category, posters scroll sideways ----
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(28))
+        }
+        for ((cat, list) in designs.groupBy { it.category }) {
+            val head = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.BOTTOM
+                setPadding(dp(20), dp(22), dp(20), dp(12))
+            }
+            head.addView(TextView(this).apply {
+                text = cat.replace('_', ' ')
+                textSize = 19f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(pal.text)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            head.addView(TextView(this).apply {
+                text = if (list.size == 1) "1 design" else "${list.size} designs"
+                textSize = 12f
+                setTextColor(pal.sub)
+            })
+            col.addView(head)
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(20), 0, dp(8), 0)
+            }
+            for (d in list) {
+                val t = Tile(this, pal, false)
+                t.bind(d, variantNight)
+                t.setOnClickListener { openPreview(d) }
+                t.pressScale()
+                bound.add(t to d)
+                row.addView(t, LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    rightMargin = dp(12)
+                })
+            }
+            col.addView(HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                clipToPadding = false
+                addView(row)
+            })
+        }
+        root.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            setAdapter(tiles)
-            setOnItemClickListener { _, _, pos, _ -> openPreview(shown[pos]) }
-        }
-        root.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        empty = TextView(this).apply {
-            text = "No wallpapers found.\n\nThe ROM keeps them in:\n${WallRepo.ROM_ROOT}\n\n" +
-                "Quick test without flashing (adb push the folder):\n${WallRepo.DEV_ROOT}"
-            textSize = 14f
-            setTextColor(pal.sub)
-            setPadding(dp(24), dp(32), dp(24), dp(24))
-            visibility = View.GONE
-        }
-        root.addView(empty)
+            addView(col)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         barsFor(uiNight)
-        buildChips()
-        refresh()
-    }
-
-    private fun buildChips() {
-        chips.removeAllViews()
-        val cats = listOf<String?>(null) + designs.map { it.category }.distinct()
-        for (c in cats) {
-            val sel = c == category
-            val chip = TextView(this).apply {
-                text = c?.replace('_', ' ') ?: "All"
-                textSize = 14f
-                setSingleLine()
-                setTextColor(if (sel) Color.WHITE else pal.text)
-                background = rounded(if (sel) pal.accent else pal.chip, 100)
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                setOnClickListener {
-                    category = c
-                    buildChips()
-                    refresh()
-                }
-            }
-            chips.addView(chip, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(8) })
-        }
-    }
-
-    private fun refresh() {
-        shown = designs.filter { category == null || it.category == category }
-        count.text = "${shown.size} designs  ·  light + dark"
-        val none = designs.isEmpty()
-        grid.visibility = if (none) View.GONE else View.VISIBLE
-        empty.visibility = if (none) View.VISIBLE else View.GONE
-        tiles.notifyDataSetChanged()
-        grid.setSelection(0)
     }
 
     private fun openPreview(d: Design) {
@@ -169,16 +138,5 @@ class WallpapersActivity : Activity() {
                 .putExtra("id", d.id)
                 .putExtra("night", variantNight)
         )
-    }
-
-    private inner class TileAdapter : BaseAdapter() {
-        override fun getCount(): Int = shown.size
-        override fun getItem(position: Int): Any = shown[position]
-        override fun getItemId(position: Int): Long = position.toLong()
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val t = (convertView as? Tile) ?: Tile(this@WallpapersActivity, pal)
-            t.bind(shown[position], variantNight)
-            return t
-        }
     }
 }

@@ -2,10 +2,12 @@
 
 `com.thunder.styles` — the Thunder OS hub for customization.
 
-**Home (v2):** OEM-style hub. A big Wallpapers hero card (fanned poster preview) and a 2-column grid of "Soon" cards:
-Lock screen, Always-on display, Fingerprint, Notification sounds, Ringtones, Clock, Icons, Glass, Fonts, Accent colour,
-Themes, Haptics, Animations. Icons are drawn in code (`Glyph` in `UiKit.kt`), so a new card is one line in `HomeActivity.items`.
-Only Wallpapers is live for now.
+**Home (v3, ColorOS-style):** big Styles title, a calm Wallpapers hero card (three posters), then grouped list cards
+(Display / Sound and feel / Look) with flat coloured icon squircles and a "Soon" tag on every row. Icons are drawn in code
+(`Glyph` in `UiKit.kt`); a new row is one line in `HomeActivity.groups`. Only Wallpapers is live for now.
+
+**Launcher icon:** two wallpaper cards (tilted back, white front with sun and hills) on a Thunder blue-violet gradient,
+with a themed (monochrome) version.
 
 ## Wallpapers
 Reads the ROM folder (scanned, nothing hard-coded per file):
@@ -16,7 +18,7 @@ Reads the ROM folder (scanned, nothing hard-coded per file):
 /product/media/ThunderWallpapers/Preview/<Category>.jpg      (ignored by the app)
 ```
 
-- Grid with category chips and a Light / Dark switch; tap a design for a full-screen preview (tap the picture to hide the panel).
+- One section per category (Signature, Aviation, ...), posters scroll sideways; Light / Dark switch in the top bar; tap a design for a full-screen preview (tap the picture to hide the panel).
 - Set as **Home**, **Lock** or **Both** (`SET_WALLPAPER`, a normal permission).
 - **Auto light / dark**: one design, its Light picture by day, its Dark picture when the system theme goes dark. The app is
   `android:persistent`, so on the ROM (`/system_ext/priv-app`) it reacts the moment the theme flips. A plain adb install
