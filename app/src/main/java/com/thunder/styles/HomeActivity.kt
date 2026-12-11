@@ -41,6 +41,7 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        actionBar?.hide()
         val night = isNight(this)
         pal = Pal(night)
         val designs = WallRepo.load()
