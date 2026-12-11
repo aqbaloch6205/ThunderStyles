@@ -46,7 +46,9 @@ class HomeActivity : Activity() {
         pal = Pal(night)
         val designs = WallRepo.load()
 
-        val root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
+        // soft colour glow at the back; the cards frost over it
+        val root = FrameLayout(this)
+        root.addView(Aurora(this, night), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(28))
@@ -188,18 +190,12 @@ class HomeActivity : Activity() {
     }
 
     private fun card(item: Item, night: Boolean): View {
-        val bg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(blend(pal.card, item.c1, if (night) 0.18f else 0.12f), pal.card)
-        ).apply {
-            cornerRadius = dp(26).toFloat()
-            setStroke(dp(1), blend(pal.card, item.c1, if (night) 0.30f else 0.22f))
-        }
+        val bg = FrostDrawable(this, night, 28, item.c1, if (night) 0.22f else 0.14f)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = bg
             minimumHeight = dp(150)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(18), dp(18), dp(18), dp(16))
             setOnClickListener {
                 Toast.makeText(this@HomeActivity, "${item.title}: coming soon", Toast.LENGTH_SHORT).show()
             }
@@ -218,7 +214,7 @@ class HomeActivity : Activity() {
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(pal.sub)
-            background = rounded(blend(pal.card, pal.sub, 0.14f), 100)
+            background = rounded(if (night) 0x26FFFFFF else 0x14000000, 100)
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         box.addView(top)

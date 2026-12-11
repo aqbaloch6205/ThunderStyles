@@ -6,7 +6,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.TransitionDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -17,10 +20,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
-import android.graphics.LinearGradient
-import android.graphics.RenderEffect
-import android.graphics.RenderNode
-import android.graphics.Shader
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -96,7 +95,7 @@ internal class Tile(ctx: Context, private val pal: Pal, private val showSub: Boo
         addView(sub)
     }
 
-    fun bind(d: Design, night: Boolean) {
+    fun bind(d: Design, night: Boolean, fade: Boolean = false) {
         title.text = d.title
         sub.text = d.categoryTitle
         sub.visibility = if (showSub) View.VISIBLE else View.GONE
@@ -110,56 +109,27 @@ internal class Tile(ctx: Context, private val pal: Pal, private val showSub: Boo
         poster.tag = key
         val hit = Thumbs.get(key)
         if (hit != null) {
-            poster.setImageBitmap(hit)
+            poster.setBitmapFade(hit, if (fade) 240 else 0)
         } else {
             poster.setImageDrawable(ColorDrawable(pal.chip))
-            Thumbs.load(f) { bmp -> if (poster.tag == key) poster.setImageBitmap(bmp) }
+            Thumbs.load(f) { bmp -> if (poster.tag == key) poster.setBitmapFade(bmp, 200) }
         }
     }
 }
 
-/** Pill segment: tabs, Light / Dark. */
-internal class Segment(
-    ctx: Context,
-    private val labels: List<String>,
-    private val pal: Pal,
-    private val fill: Boolean = true,
-    private val track: Int = pal.chip,
-    private val onPick: (Int) -> Unit
-) : LinearLayout(ctx) {
-    private val items = ArrayList<TextView>()
-    var index: Int = 0
-        private set
-
-    init {
-        orientation = HORIZONTAL
-        background = ctx.rounded(track, 100)
-        setPadding(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
-        labels.forEachIndexed { i, s ->
-            val t = TextView(ctx).apply {
-                text = s
-                textSize = 13f
-                maxLines = 1
-                setSingleLine()
-                gravity = android.view.Gravity.CENTER
-                setPadding(ctx.dp(16), ctx.dp(8), ctx.dp(16), ctx.dp(8))
-                setOnClickListener { select(i, true) }
-            }
-            if (fill) addView(t, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            else addView(t, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-            items.add(t)
-        }
-        select(0, false)
+/** Sets a bitmap; with [ms] > 0 it cross-fades from what is shown now. */
+internal fun ImageView.setBitmapFade(bmp: Bitmap, ms: Long) {
+    val old: Drawable? = drawable
+    if (ms <= 0L || old == null) {
+        setImageBitmap(bmp)
+        return
     }
-
-    fun select(i: Int, notify: Boolean) {
-        index = i
-        items.forEachIndexed { j, t ->
-            t.background = if (j == i) context.rounded(pal.accent, 100) else null
-            t.setTextColor(if (j == i) Color.WHITE else pal.sub)
-        }
-        if (notify) onPick(i)
-    }
+    val from = (old as? TransitionDrawable)?.getDrawable(1) ?: old
+    val to = BitmapDrawable(resources, bmp)
+    val td = TransitionDrawable(arrayOf(from, to))
+    td.isCrossFadeEnabled = true
+    setImageDrawable(td)
+    td.startTransition(ms.toInt())
 }
 
 /** Small press-down scale, for cards. */
@@ -194,6 +164,12 @@ internal class Glyph(ctx: Context, private val kind: String, tint: Int = Color.W
     }
     private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = tint }
     private val r = RectF()
+
+    fun setTint(c: Int) {
+        line.color = c
+        solid.color = c
+        invalidate()
+    }
 
     override fun onDraw(c: Canvas) {
         val s = minOf(width, height) / 24f
@@ -319,57 +295,5 @@ internal fun View.pressDim() {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().alpha(1f).setDuration(140).start()
         }
         false
-    }
-}
-
-/**
- * Frosted glass: blurs [source] (the picture behind it) through a RenderNode, adds a dark tint, a top sheen and a rim that
- * fades out downward. Same recipe as the engine's dock glass.
- */
-internal class GlassBox(ctx: Context, cornerDp: Int, private val source: View, private val tintAlpha: Int = 118) : LinearLayout(ctx) {
-    private val corner = ctx.dp(cornerDp).toFloat()
-    private val node = RenderNode("glassbox").apply {
-        setRenderEffect(RenderEffect.createBlurEffect(42f, 42f, Shader.TileMode.CLAMP))
-    }
-    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val rect = RectF()
-
-    init {
-        setWillNotDraw(false)
-        clipToOutline = true
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) {
-                o.setRoundRect(0, 0, v.width, v.height, corner)
-            }
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (!canvas.isHardwareAccelerated || width == 0 || height == 0) return
-        node.setPosition(0, 0, width, height)
-        val rec = node.beginRecording()
-        try {
-            rec.translate(-x, -y)
-            source.draw(rec)
-        } finally {
-            node.endRecording()
-        }
-        canvas.drawRenderNode(node)
-        canvas.drawColor(Color.argb(tintAlpha, 14, 16, 24))
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val d = resources.displayMetrics.density
-        sheenPaint.shader = LinearGradient(0f, 0f, 0f, minOf(h * 0.55f, 36f * d), Color.argb(40, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        rect.set(0f, 0f, w, h)
-        canvas.drawRoundRect(rect, corner, corner, sheenPaint)
-        rimPaint.strokeWidth = d
-        rimPaint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(Color.argb(90, 255, 255, 255), Color.argb(14, 255, 255, 255), Color.argb(34, 255, 255, 255)),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
-        )
-        rect.set(d / 2, d / 2, w - d / 2, h - d / 2)
-        canvas.drawRoundRect(rect, corner - d / 2, corner - d / 2, rimPaint)
     }
 }

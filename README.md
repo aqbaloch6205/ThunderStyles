@@ -5,7 +5,8 @@
 **Home:** big Styles title, a Wallpapers hero card (three fanned posters) and a 2-column grid of "Soon" cards (Lock screen,
 Always-on display, Fingerprint, Notification sounds, Ringtones, Clock, Icons, Glass, Fonts, Accent colour, Themes, Haptics,
 Animations, Status bar). Icons are drawn in code (`Glyph` in `UiKit.kt`); a new card is one line in `HomeActivity.items`.
-Only Wallpapers is live for now. The preview screen (and its back button) is frosted glass (`GlassBox`).
+Only Wallpapers is live for now. The look follows the OEM (ColorOS-style) geometry: 28-32 dp corners, pill controls, one set of motion curves (`Motion` in `Look.kt`).
+List sections and cards are frosted over a soft `Aurora` backdrop (`FrostDrawable`); the preview panel is live frosted glass (`GlassBox`).
 
 **System app, no app-drawer icon:** `HomeActivity` has no LAUNCHER category. The engine's home edit bar ("Wallpaper & style")
 opens it. Manual: `adb shell am start -n com.thunder.styles/.HomeActivity`.
@@ -22,8 +23,10 @@ Reads the ROM folder (scanned, nothing hard-coded per file):
 /product/media/ThunderWallpapers/Preview/<Category>.jpg      (ignored by the app)
 ```
 
-- One section per category (Signature, Aviation, ...), posters scroll sideways; Light / Dark switch in the top bar; tap a design for a full-screen preview (tap the picture to hide the panel).
-- Set as **Home**, **Lock** or **Both** (`SET_WALLPAPER`, a normal permission).
+- One frosted section per category (Signature, Aviation, ...), posters scroll sideways; Light / Dark switch in the top bar; tap a design for a full-screen preview (tap the picture to hide the panel).
+- **Preview:** swipe left / right anywhere to move to the next / previous design (the new picture slides over the old one, with a rubber band at the ends). Pick **Home screen**, **Lock screen** or **Both**, then tap **Apply**: the button shrinks to a spinner, turns green with a tick and grows back with "Applied" (nothing is applied by merely tapping a target). `SET_WALLPAPER` is a normal permission.
+- **Readable glass:** the panel and the back button measure the brightness of the picture behind them (`Luma`) and switch between light glass (dark text) and dark glass (white text); the tone blends while swiping. Status / navigation bar icons follow the picture too.
+- **Transitions:** Home -> Wallpapers slides with parallax, Wallpapers -> Preview zooms (`res/anim/oem_*`, set with `overrideActivityTransition`).
 - **Auto light / dark**: one design, its Light picture by day, its Dark picture when the system theme goes dark. The app is
   `android:persistent`, so on the ROM (`/system_ext/priv-app`) it reacts the moment the theme flips. A plain adb install
   only reacts while the process is alive.
