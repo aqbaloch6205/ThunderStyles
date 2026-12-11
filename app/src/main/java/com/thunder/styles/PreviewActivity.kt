@@ -83,7 +83,6 @@ class PreviewActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        actionBar?.hide()
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.oem_zoom_in, R.anim.oem_zoom_behind)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.oem_zoom_back_in, R.anim.oem_zoom_out)
 
