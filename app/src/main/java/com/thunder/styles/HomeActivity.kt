@@ -20,12 +20,12 @@ import android.widget.Toast
 class HomeActivity : Activity() {
     private lateinit var pal: Pal
 
-    private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int)
+    private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int, val target: Class<*>? = null)
 
     private val items = listOf(
         Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt()),
         Item("Always-on display", "Styles, clocks and schedule", "sun", 0xFFFFA24C.toInt(), 0xFFFF6B6B.toInt()),
-        Item("Fingerprint", "Unlock animations and icon styles", "finger", 0xFF2EC4B6.toInt(), 0xFF3A86FF.toInt()),
+        Item("Unlock style", "Lock screen effect and home settle", "finger", 0xFF2EC4B6.toInt(), 0xFF3A86FF.toInt(), UnlockActivity::class.java),
         Item("Notification sounds", "Tones for messages and alerts", "bell", 0xFFFF6B9A.toInt(), 0xFFFF8E5E.toInt()),
         Item("Ringtones", "Call tones and per-contact sounds", "music", 0xFF8E63FF.toInt(), 0xFF5B7CFF.toInt()),
         Item("Clock", "Home and lock clock styles", "clock", 0xFF3DDC97.toInt(), 0xFF2EC4B6.toInt()),
@@ -197,7 +197,8 @@ class HomeActivity : Activity() {
             minimumHeight = dp(150)
             setPadding(dp(18), dp(18), dp(18), dp(16))
             setOnClickListener {
-                Toast.makeText(this@HomeActivity, "${item.title}: coming soon", Toast.LENGTH_SHORT).show()
+                if (item.target != null) startActivity(Intent(this@HomeActivity, item.target))
+                else Toast.makeText(this@HomeActivity, "${item.title}: coming soon", Toast.LENGTH_SHORT).show()
             }
             pressScale()
         }
@@ -209,7 +210,7 @@ class HomeActivity : Activity() {
         badge.addView(Glyph(this, item.kind), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         top.addView(badge, LinearLayout.LayoutParams(dp(46), dp(46)))
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(TextView(this).apply {
+        if (item.target == null) top.addView(TextView(this).apply {
             text = "Soon"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD

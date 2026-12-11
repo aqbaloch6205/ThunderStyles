@@ -4,6 +4,10 @@
     <!-- normal permission: set the home / lock wallpaper -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
+    <!-- Unlock style: the choice is written to Settings.System (thunder_glass_unlock_style / _settle), which the engine reads.
+         Granted automatically with the platform key; a debug-signed test install asks the person once. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+
     <!-- persistent: on the ROM (/system_ext/priv-app) the process stays alive, so "Auto light / dark" can swap
          the wallpaper the moment the system theme changes. Ignored on a plain adb install. -->
     <application
@@ -36,6 +40,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".UnlockActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Styles" />
 
         <activity
             android:name=".PreviewActivity"
