@@ -69,6 +69,14 @@ class WallpapersActivity : Activity() {
         }
         variant.applyColors(if (uiNight) 0x2EFFFFFF else 0x14000000, pal.text)
         variant.select(if (variantNight) 1 else 0, false)
+        bar.addView(TextView(this).apply {
+            text = "Gallery"
+            setTextColor(pal.text)
+            background = FrostDrawable(this@WallpapersActivity, uiNight, 22)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setOnClickListener { startActivityForResult(Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 7) }
+            pressScale()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
         bar.addView(variant)
         content.addView(bar)
 
@@ -164,6 +172,32 @@ class WallpapersActivity : Activity() {
             v.animate().alpha(1f).translationY(0f)
                 .setStartDelay(120L + i * 55L).setDuration(520).setInterpolator(Motion.fluid).start()
         }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val uri = data?.data ?: return
+        if (requestCode != 7 || resultCode != RESULT_OK) return
+        val targets = intArrayOf(Applier.HOME, Applier.LOCK, Applier.BOTH)
+        val app = applicationContext
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Set wallpaper on")
+            .setItems(arrayOf("Home screen", "Lock screen", "Both")) { _, i ->
+                Thread {
+                    val ok = try {
+                        app.contentResolver.openInputStream(uri)!!.use {
+                            android.app.WallpaperManager.getInstance(app).setStream(it, null, true, targets[i])
+                        }
+                        // otherwise "Auto light / dark" would replace the picked photo
+                        Prefs.of(app).edit().putBoolean("auto_on", false).apply()
+                        true
+                    } catch (t: Throwable) {
+                        Log2.e("gallery wallpaper failed", t)
+                        false
+                    }
+                    runOnUiThread { android.widget.Toast.makeText(app, if (ok) "Wallpaper set" else "Could not set wallpaper", android.widget.Toast.LENGTH_SHORT).show() }
+                }.start()
+            }.show()
     }
 
     private fun openPreview(d: Design) {
