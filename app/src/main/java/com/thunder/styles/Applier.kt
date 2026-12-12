@@ -46,6 +46,8 @@ class StylesApp : Application() {
         super.onCreate()
         // catches up after boot if the theme flipped while the process was not running
         AutoTheme.onNight(this, isNight(this))
+        // Always-on display schedule (does nothing unless the person turned it on)
+        AodSchedule.start(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

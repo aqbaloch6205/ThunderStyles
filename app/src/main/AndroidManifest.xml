@@ -12,6 +12,11 @@
          and the ROM needs privapp-permissions-thunderstyles.xml (see README). A test install falls back to the system dialog. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER_COMPONENT" />
 
+    <!-- Always-on display: the master switch is Settings.Secure doze_always_on (the system's own AOD switch), and the schedule
+         flips it too. signature|privileged: platform key + privapp xml only. A test install can grant it once with
+         adb shell pm grant com.thunder.styles android.permission.WRITE_SECURE_SETTINGS -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
     <!-- Live page: lets the app list installed live wallpapers (package com.thunder.live.*) -->
     <queries>
         <intent>
@@ -57,6 +62,11 @@
 
         <activity
             android:name=".UnlockActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Styles" />
+
+        <activity
+            android:name=".AodActivity"
             android:exported="false"
             android:theme="@style/Theme.Styles" />
 

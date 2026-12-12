@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- ROM: /system_ext/etc/permissions/privapp-permissions-thunderstyles.xml
      Needed because ThunderStyles lives in /system_ext/priv-app and asks for a privileged permission
-     (live wallpaper apply without the system dialog). Without it the ROM can refuse to boot. -->
+     (live wallpaper apply without the system dialog, and the Always-on display switch / schedule). Without it the ROM can refuse to boot. -->
 <permissions>
     <privapp-permissions package="com.thunder.styles">
         <permission name="android.permission.SET_WALLPAPER_COMPONENT"/>
+        <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
     </privapp-permissions>
 </permissions>
