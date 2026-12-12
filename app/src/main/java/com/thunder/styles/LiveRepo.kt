@@ -9,7 +9,7 @@ import android.graphics.drawable.Drawable
 import android.service.wallpaper.WallpaperService
 
 /** A live wallpaper that is installed on the phone (its own APK). */
-internal class LiveWall(val info: WallpaperInfo, val title: String) {
+internal class LiveWall(val info: WallpaperInfo, val title: String, val author: String?, val desc: String?) {
     val component: ComponentName get() = info.component
 
     /** Poster picture: `android:thumbnail` of the live wallpaper's xml, else its app icon. A new Drawable each call. */
@@ -45,7 +45,9 @@ internal object LiveRepo {
             if (!si.packageName.startsWith(PREFIX)) continue
             try {
                 val info = WallpaperInfo(ctx, ri)
-                out.add(LiveWall(info, info.loadLabel(pm).toString()))
+                val author = try { info.loadAuthor(pm)?.toString() } catch (t: Throwable) { null }
+                val desc = try { info.loadDescription(pm)?.toString() } catch (t: Throwable) { null }
+                out.add(LiveWall(info, info.loadLabel(pm).toString(), author, desc))
             } catch (t: Throwable) {
                 Log2.e("bad live wallpaper ${si.packageName}", t)
             }

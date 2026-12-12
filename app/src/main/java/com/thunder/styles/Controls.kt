@@ -301,6 +301,16 @@ internal class ApplyButton(ctx: Context, private val base: Int) : View(ctx) {
         postDelayed(reset, 2600)
     }
 
+    /** Back to the plain "Apply" pill without a result (used when the system dialog takes over). */
+    fun cancel() {
+        stopAll()
+        running = false
+        mix = 0f
+        glyph = 0f
+        label = "Apply"
+        tween(morph, 0f, 260) { morph = it }
+    }
+
     override fun onDetachedFromWindow() {
         stopAll()
         super.onDetachedFromWindow()

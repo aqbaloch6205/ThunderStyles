@@ -35,9 +35,16 @@ Reads the ROM folder (scanned, nothing hard-coded per file):
 - **Gallery photo:** the picked photo is copied into the app (`files/gallery/`, EXIF rotation applied, huge photos scaled to 4096 px)
   and opens in the **same preview** as the ROM wallpapers (Home / Lock / Both + Apply). A photo has one picture, so Light / Dark
   and Auto light / dark are hidden for it. Photos that fall out of Recent are deleted. Setting a photo turns Auto light / dark off.
-- **Floating switch** at the bottom: **Wallpapers** | **Live**. Live shows the installed live wallpapers (poster + LIVE badge);
-  the Light / Dark switch is hidden there. Tap one -> the system's own live preview opens with its Set button; when you come
-  back and it really is set, it goes into Recent (and Auto light / dark is turned off).
+- **Floating switch** at the bottom: **Wallpapers** | **Live**. Live is a list of wide cards (not poster rows): full-bleed
+  picture, pulsing LIVE badge, name, play button. The Light / Dark switch is hidden there.
+- **Own live preview + apply** (`LivePreviewActivity`, no system screen): the live scene plays full screen inside Styles
+  (embedded with `SurfaceControlViewHost` from the live APK's `PreviewService`), a switch picks the state to look at
+  (**Home / Lock / AOD**), then **Home screen / Lock screen / Both** + **Apply** (same pill button as the still wallpapers).
+  If the live picture cannot start, the poster is shown instead.
+- **How Apply sets it** (`LiveApply`): with the platform key it calls the system's `setWallpaperComponentWithFlags` (permission
+  `SET_WALLPAPER_COMPONENT`) and sets Home / Lock / Both directly. On a debug / test install that permission is missing, so it
+  hands over to the system's own Set dialog and records the result when you come back. Either way it goes into Recent
+  and turns Auto light / dark off.
 - Answers `android.intent.action.SET_WALLPAPER`, so the launcher / Settings can open it as the wallpaper picker.
 
 ## Unlock style
@@ -52,19 +59,28 @@ A live wallpaper is its **own APK** (a `WallpaperService`, e.g. `ThunderLiveSuns
 no folder of pictures. Rules:
 
 1. The **package name must start with `com.thunder.live.`** (e.g. `com.thunder.live.sunset`). Others are ignored.
-2. In its `res/xml/wallpaper.xml` set `android:thumbnail` (the poster, 1080:2460 looks best), plus `android:author` / `android:description`.
-   The service `android:label` is the name shown under the poster.
-3. Put the APK on the ROM (normal app, no privileges needed):
+2. In its `res/xml/wallpaper.xml` set `android:thumbnail` (the picture on the card, a 1080:2460 poster is fine),
+   plus `android:author` / `android:description` (shown under the name). The service `android:label` is the name.
+3. **No launcher icon:** the APK must not have a `LAUNCHER` activity, so it never shows on the home screen / app drawer
+   (ThunderLiveSunset's `DemoActivity` has none; start it with `adb shell am start -n com.thunder.live.sunset/.DemoActivity`).
+4. For the in-app live preview add the small `PreviewService` (action `com.thunder.live.PREVIEW`, exported). Copy
+   `PreviewService.kt` from ThunderLiveSunset and only change what `onDraw` draws. Messages: ATTACH (token, w, h, display),
+   STATE (0 Home, 1 Lock, 2 AOD), DETACH; it answers PACKAGE with the `SurfacePackage`. Without it Styles shows the poster.
+5. Put the APK on the ROM (normal app, no privileges needed):
 
 ```
 /product/app/ThunderLiveSunset/ThunderLiveSunset.apk       (one folder per live wallpaper)
 /product/app/ThunderLive<Name>/ThunderLive<Name>.apk       (next ones)
 ```
-   (platform-signed in `/system_ext/priv-app/` also works, but is not needed).
-4. Quick test without flashing: `adb install -r ThunderLiveSunset-debugsigned.apk`, then open Wallpapers -> **Live**.
+6. Quick test without flashing: `adb install -r ThunderLiveSunset-debugsigned.apk`, then Wallpapers -> **Live**.
 
-Styles needs `<queries>` for `android.service.wallpaper.WallpaperService` (already in its manifest) to see them. Setting goes through
-the system's live wallpaper preview (`ACTION_CHANGE_LIVE_WALLPAPER`), so no extra permission is needed.
+### ROM: privapp permission (important)
+Direct apply needs `android.permission.SET_WALLPAPER_COMPONENT` (signature|privileged). Because ThunderStyles is in
+`/system_ext/priv-app`, copy `rom/privapp-permissions-thunderstyles.xml` to
+`/system_ext/etc/permissions/privapp-permissions-thunderstyles.xml` **in the same build**. Without that file a ROM with
+privapp enforcement refuses the app (can bootloop). No platform key / test install: nothing to do, the system dialog is used.
+
+Styles needs the `<queries>` for `android.service.wallpaper.WallpaperService` and `com.thunder.live.PREVIEW` (already in its manifest).
 
 ## Build
 GitHub -> Actions -> "Build Thunder Styles APK" -> artifact `ThunderStyles-apk`
@@ -83,7 +99,7 @@ adb install -r ThunderLiveSunset-debugsigned.apk      # optional: shows up on th
 /system_ext/priv-app/ThunderStyles/ThunderStyles.apk      (platform key)
 /product/media/ThunderWallpapers/...                       (the wallpapers)
 ```
-No privapp-permissions xml is needed (only normal permissions).
+privapp-permissions xml: see "ROM: privapp permission" above (needed for live apply).
 
 ## Logs
 `adb logcat -s ThunderStyles`

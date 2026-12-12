@@ -37,7 +37,8 @@ class WallpapersActivity : Activity() {
     private lateinit var liveScroll: ScrollView
     private lateinit var current: View
     private lateinit var recentSec: Section
-    private lateinit var liveSec: Section
+    private lateinit var liveList: LinearLayout
+    private lateinit var liveCount: TextView
     private lateinit var liveEmpty: TextView
 
     private class Section(val card: LinearLayout, val chip: TextView, val row: LinearLayout, val scroll: HorizontalScrollView)
@@ -124,23 +125,30 @@ class WallpapersActivity : Activity() {
         }
         normalScroll = scroller(col)
 
-        // ---- live page ----
-        liveSec = section("Live wallpapers", "0 live")
+        // ---- live page: wide cards, one per live wallpaper ----
+        liveCount = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(pal.sub)
+            setPadding(dp(8), dp(6), dp(8), dp(12))
+        }
+        liveList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         liveEmpty = TextView(this).apply {
             text = "No live wallpapers installed.\n\nA live wallpaper is a normal APK whose package starts with " +
                 "${LiveRepo.PREFIX}\n\nROM: ${LiveRepo.ROM_DIR}<Name>/<Name>.apk\nTest: adb install -r <Name>.apk\n\n" +
                 "It shows up here by itself."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(pal.sub)
-            setPadding(dp(20), 0, dp(20), dp(20))
+            background = FrostDrawable(this@WallpapersActivity, uiNight, 28)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
             visibility = View.GONE
         }
-        liveSec.card.addView(liveEmpty)
         val liveCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(6), dp(16), dp(112))
         }
-        liveCol.addView(liveSec.card, cardLp())
+        liveCol.addView(liveCount)
+        liveCol.addView(liveList)
+        liveCol.addView(liveEmpty)
         liveScroll = scroller(liveCol)
         liveScroll.visibility = View.GONE
         current = normalScroll
@@ -191,18 +199,8 @@ class WallpapersActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // back from the system's live wallpaper preview: was it really set?
-        val p = Prefs.of(this)
-        val pending = p.getString("live_pending", null)
-        if (pending != null) {
-            p.edit().remove("live_pending").apply()
-            val cur = try { WallpaperManager.getInstance(this).wallpaperInfo?.component?.flattenToString() } catch (t: Throwable) { null }
-            if (cur == pending) {
-                Recents.add(this, "l", pending)
-                // otherwise "Auto light / dark" would replace the live wallpaper
-                p.edit().putBoolean("auto_on", false).apply()
-            }
-        }
+        // back from the system's Set dialog (only used when our own apply is not allowed on this install)
+        LiveApply.consumePending(this)
         lives = LiveRepo.load(this)
         Recents.prune(this)
         fillRecent()
@@ -310,17 +308,16 @@ class WallpapersActivity : Activity() {
     }
 
     private fun fillLive() {
-        val row = liveSec.row
-        row.removeAllViews()
-        liveSec.chip.text = "${lives.size} live"
+        liveList.removeAllViews()
+        liveCount.text = if (lives.isEmpty()) "No live wallpapers" else
+            (if (lives.size == 1) "1 live wallpaper" else "${lives.size} live wallpapers") + "  ·  they move with Home, Lock and AOD"
         liveEmpty.visibility = if (lives.isEmpty()) View.VISIBLE else View.GONE
-        liveSec.scroll.visibility = if (lives.isEmpty()) View.GONE else View.VISIBLE
         for (w in lives) {
-            val t = LiveTile(this, pal)
-            t.bind(w)
-            t.setOnClickListener { openLive(w) }
-            t.pressScale()
-            addToRow(row, t)
+            val c = LiveCard(this, pal)
+            c.bind(w)
+            c.setOnClickListener { openLive(w) }
+            c.pressScale()
+            liveList.addView(c, cardLp())
         }
     }
 
@@ -397,18 +394,9 @@ class WallpapersActivity : Activity() {
         )
     }
 
-    /** The system shows the live preview with its own Set button; onResume then records it in Recent. */
+    /** Our own live preview (plays the scene, Home / Lock / Both, Apply). */
     private fun openLive(w: LiveWall) {
-        Prefs.of(this).edit().putString("live_pending", w.component.flattenToString()).apply()
-        try {
-            startActivity(
-                Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
-                    .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, w.component)
-            )
-        } catch (t: Throwable) {
-            Log2.e("live wallpaper picker failed", t)
-            Toast.makeText(this, "Could not open the live wallpaper preview", Toast.LENGTH_SHORT).show()
-        }
+        startActivity(Intent(this, LivePreviewActivity::class.java).putExtra("component", w.component.flattenToString()))
     }
 
     private companion object {

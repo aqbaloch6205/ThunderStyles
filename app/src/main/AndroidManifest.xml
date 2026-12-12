@@ -8,10 +8,17 @@
          Granted automatically with the platform key; a debug-signed test install asks the person once. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
 
+    <!-- Live apply without the system dialog (Home / Lock / Both). signature|privileged: held only with the platform key,
+         and the ROM needs privapp-permissions-thunderstyles.xml (see README). A test install falls back to the system dialog. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER_COMPONENT" />
+
     <!-- Live page: lets the app list installed live wallpapers (package com.thunder.live.*) -->
     <queries>
         <intent>
             <action android:name="android.service.wallpaper.WallpaperService" />
+        </intent>
+        <intent>
+            <action android:name="com.thunder.live.PREVIEW" />
         </intent>
     </queries>
 
@@ -50,6 +57,11 @@
 
         <activity
             android:name=".UnlockActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Styles" />
+
+        <activity
+            android:name=".LivePreviewActivity"
             android:exported="false"
             android:theme="@style/Theme.Styles" />
 
