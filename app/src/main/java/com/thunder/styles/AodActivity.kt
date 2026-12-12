@@ -382,6 +382,7 @@ class AodActivity : Activity() {
 
     private fun refreshClock(animate: Boolean) {
         screen.setStyle(style, color)
+        if (animate) screen.replay()
         for (t in clockTiles) {
             val on = t.index == style
             t.frame.setStroke(if (on) dp(3) else 0, pal.accent)

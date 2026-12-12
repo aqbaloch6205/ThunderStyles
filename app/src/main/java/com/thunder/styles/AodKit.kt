@@ -74,6 +74,8 @@ internal class AodScreen(
         set(v) { field = v; invalidate() }
 
     private val painter = AodClockPainter()
+    private var animEnter = 1f
+    private var replayAnim: android.animation.ValueAnimator? = null
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
@@ -92,6 +94,18 @@ internal class AodScreen(
         }
     }
 
+    /** Plays the entry of an animated clock again (the real AOD plays it every time the screen goes to AOD). */
+    fun replay() {
+        replayAnim?.cancel()
+        if (clockStyle < AodClock.FIRST_ANIMATED || compact) { animEnter = 1f; invalidate(); return }
+        replayAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1100
+            interpolator = android.view.animation.DecelerateInterpolator(1.1f)
+            addUpdateListener { animEnter = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
     fun setStyle(i: Int, c: Int) {
         clockStyle = i
         colorIdx = c
@@ -105,6 +119,7 @@ internal class AodScreen(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
+        replayAnim?.cancel()
         super.onDetachedFromWindow()
     }
 
@@ -132,7 +147,11 @@ internal class AodScreen(
             2 -> h * 0.38f
             else -> h * 0.12f
         }
-        val bottom = painter.draw(c, w, top, clockStyle, colorIdx, hour, min, is24, 1f)
+        val bottom = if (clockStyle >= AodClock.FIRST_ANIMATED && !compact) {
+            painter.drawAnimated(c, w, top, clockStyle, colorIdx, hour, min, hour, min, 1f, animEnter, is24, minOf(1f, animEnter * 3f))
+        } else {
+            painter.draw(c, w, top, clockStyle, colorIdx, hour, min, is24, 1f)
+        }
 
         if (compact) return
 
