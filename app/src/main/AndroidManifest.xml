@@ -71,6 +71,11 @@
             android:theme="@style/Theme.Styles" />
 
         <activity
+            android:name=".LockscreenActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Styles" />
+
+        <activity
             android:name=".LivePreviewActivity"
             android:exported="false"
             android:theme="@style/Theme.Styles" />
@@ -79,5 +84,12 @@
             android:name=".PreviewActivity"
             android:exported="false"
             android:theme="@style/Theme.Styles" />
+
+        <!-- Lock screen engine: SystemUI reads its settings and files from here (STATUS_BAR_SERVICE = SystemUI only) -->
+        <provider
+            android:name=".LockPrefsProvider"
+            android:authorities="com.thunder.styles.lockprefs"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE" />
     </application>
 </manifest>

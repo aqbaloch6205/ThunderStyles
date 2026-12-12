@@ -31,3 +31,7 @@ android {
         checkReleaseBuilds = false
     }
 }
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+}

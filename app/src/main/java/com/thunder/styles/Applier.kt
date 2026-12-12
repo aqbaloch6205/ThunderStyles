@@ -48,6 +48,8 @@ class StylesApp : Application() {
         AutoTheme.onNight(this, isNight(this))
         // Always-on display schedule (does nothing unless the person turned it on)
         AodSchedule.start(this)
+        // Lock screen engine settings for SystemUI
+        LockPrefs.init(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

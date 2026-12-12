@@ -5,7 +5,7 @@
 **Home:** big Styles title, a Wallpapers hero card (three fanned posters) and a 2-column grid of "Soon" cards (Lock screen,
 Always-on display, Fingerprint, Notification sounds, Ringtones, Clock, Icons, Glass, Fonts, Accent colour, Themes, Haptics,
 Animations, Status bar). Icons are drawn in code (`Glyph` in `UiKit.kt`); a new card is one line in `HomeActivity.items`.
-Live now: Wallpapers, Unlock style and Always-on display. The look follows the OEM (ColorOS-style) geometry: 28-32 dp corners, pill controls, one set of motion curves (`Motion` in `Look.kt`).
+Live now: Wallpapers, Unlock style, Always-on display and Lock screen. The look follows the OEM (ColorOS-style) geometry: 28-32 dp corners, pill controls, one set of motion curves (`Motion` in `Look.kt`).
 List sections and cards are frosted over a soft `Aurora` backdrop (`FrostDrawable`); the preview panel is live frosted glass (`GlassBox`).
 
 **System app, no app-drawer icon:** `HomeActivity` has no LAUNCHER category. The engine's home edit bar ("Wallpaper & style")
@@ -56,18 +56,17 @@ Settings.System keys: `thunder_glass_unlock_style`, `thunder_glass_unlock_settle
 
 ## Always-on display
 Third live page (`AodActivity`, card "Always-on display" on Home). Top to bottom: master switch, live preview (a black AOD
-screen that follows every choice), **Clock style** (System = stock clock untouched, Classic, Stacked, Thin, Outline, Mono, Analog, Thunder, Words, and four animated ones: Roll, Bounce, Ring, Sketch; picking one replays its entry in the preview), **Clock colour**
-(White, Ice, Violet, Amber, Mint, Rose, Thunder gradient), **Clock position** (Top / System / Centre), **Show on screen** (date, notification icons, battery),
+screen that follows every choice), **Clock style** (System = stock clock untouched, Classic, Stacked, Thin, Outline, Mono, Analog, Thunder, Words), **Clock colour**
+(White, Ice, Violet, Amber, Mint, Rose, Thunder gradient), **Show on screen** (date, notification icons, battery),
 **Live wallpaper on AOD** (Normal / Full screen, the existing `thunder_live_aod_mode`) and a **Schedule** (from / until).
 `AodClockPainter.kt` (ids + the drawing of every clock; **identical copy lives in ThunderGlassEngine**, only the package line differs, keep both in sync), `AodKit.kt` (keys, preview `AodScreen`, schedule keeper `AodSchedule`).
 
 | Key | Where | Meaning |
 |---|---|---|
 | `doze_always_on` | Settings.**Secure** | master switch (the system's own key, so Settings stays in sync) |
-| `thunder_aod_clock_style` | System | 0 System (stock), 1 Classic, 2 Stacked, 3 Thin, 4 Outline, 5 Mono, 6 Analog, 7 Thunder, 8 Words, 9 Roll, 10 Bounce, 11 Ring, 12 Sketch |
+| `thunder_aod_clock_style` | System | 0 System (stock), 1 Classic, 2 Stacked, 3 Thin, 4 Outline, 5 Mono, 6 Analog, 7 Thunder, 8 Words |
 | `thunder_aod_clock_color` | System | 0 White, 1 Ice, 2 Violet, 3 Amber, 4 Mint, 5 Rose, 6 Thunder gradient (ice `#BFE3FF` to violet `#C7B8FF`) |
-| `thunder_aod_clock_position` | System | 0 System spot (follows the stock layout, moves up with notifications), 1 Top (default, like the preview), 2 Centre |
-| `thunder_aod_show_date` / `_show_notifications` / `_show_battery` | System | 0 / 1, default 1. Engine hides the system's own date / notification icons / battery text on 0 (best effort, by view name) |
+| `thunder_aod_show_date` / `_show_notifications` / `_show_battery` | System | 0 / 1, default 1 |
 | `thunder_aod_schedule`, `_schedule_start`, `_schedule_end` | System | 0 / 1, minutes after midnight (default 22:00 to 07:00) |
 | `thunder_live_aod_mode` | System | 0 Normal, 1 Full screen (live wallpapers, see above) |
 
@@ -146,3 +145,20 @@ privapp-permissions xml: see "ROM: privapp permission" above (needed for live ap
 
 ## Logs
 `adb logcat -s ThunderStyles`
+
+## Lock screen
+Page `LockscreenActivity`: master switch ("Thunder lock screen"), a live preview (Large clock / Small clock / Always-on),
+behaviour switches (burn-in protection, dynamic clock, instant reveal) and a gallery of the 86 clock faces
+(`assets/clock_faces/*.json`, grouped by category, drawn by the engine's own `ClockFaceView`). A tap on a face saves it.
+
+How it reaches the lock screen (engine = `ThunderLockEngine` dex in framework.jar, hooks in SystemUI):
+- Settings live in `LockPrefs` (SharedPreferences mirror `xmorph_remote`) and are served by `LockPrefsProvider`
+  (`content://com.thunder.styles.lockprefs`, protected by `STATUS_BAR_SERVICE`, so only SystemUI can read it).
+  Every write notifies `.../changed`, SystemUI re-reads the changed key and the lock screen follows live.
+- The engine and the face model are the same sources as the dex (`com.thunder.lock.engine / domain / data`), copied in;
+  keep them in sync with ThunderLockEngine when it changes.
+- Phrases for data tiles (`data_*`, `fuzzy_*`, `words_*` in `strings.xml`) are read by SystemUI by name.
+- Bundled fonts are read from the ROM folder `/system/product/fonts/ThunderClock`, not from the APK.
+- Keys written (all in `PrefKeys`): `clock_enabled`, `face_style` (2000 + index of the face), `face_json` (cleared when a
+  preset is picked), `burn_in_protection`, `dynamic_clock`, `instant_reveal`.
+Not built yet: face editor, weather / widgets / media pages, depth effect.
