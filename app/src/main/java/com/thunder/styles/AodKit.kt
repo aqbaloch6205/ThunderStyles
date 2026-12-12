@@ -30,6 +30,7 @@ internal object AodKeys {
 
     const val STYLE = "thunder_aod_clock_style"          // 0 .. AodClock.COUNT - 1
     const val COLOR = "thunder_aod_clock_color"          // 0 .. AodColors.COUNT - 1
+    const val POSITION = "thunder_aod_clock_position"    // 0 system spot, 1 top (default, like the preview), 2 centre
     const val DATE = "thunder_aod_show_date"             // 0 / 1
     const val NOTIFS = "thunder_aod_show_notifications"  // 0 / 1
     const val BATTERY = "thunder_aod_show_battery"       // 0 / 1
@@ -60,6 +61,10 @@ internal class AodScreen(
     var showNotifs = true
         set(v) { field = v; invalidate() }
     var showBattery = true
+        set(v) { field = v; invalidate() }
+
+    /** Clock position: 0 system spot (about where the stock clock sits), 1 top, 2 centre. */
+    var position = 1
         set(v) { field = v; invalidate() }
 
     /** Full-screen AOD kind: the dimmed artwork instead of pure black. */
@@ -122,7 +127,11 @@ internal class AodScreen(
         val min = if (fixed) 8 else cal.get(Calendar.MINUTE)
         val is24 = !fixed && android.text.format.DateFormat.is24HourFormat(context)
 
-        val top = if (compact) h * 0.16f else h * 0.12f
+        val top = if (compact) h * 0.16f else when (position) {
+            0 -> h * 0.27f
+            2 -> h * 0.38f
+            else -> h * 0.12f
+        }
         val bottom = painter.draw(c, w, top, clockStyle, colorIdx, hour, min, is24, 1f)
 
         if (compact) return

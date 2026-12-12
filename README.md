@@ -57,7 +57,7 @@ Settings.System keys: `thunder_glass_unlock_style`, `thunder_glass_unlock_settle
 ## Always-on display
 Third live page (`AodActivity`, card "Always-on display" on Home). Top to bottom: master switch, live preview (a black AOD
 screen that follows every choice), **Clock style** (System = stock clock untouched, Classic, Stacked, Thin, Outline, Mono, Analog, Thunder, Words), **Clock colour**
-(White, Ice, Violet, Amber, Mint, Rose, Thunder gradient), **Show on screen** (date, notification icons, battery),
+(White, Ice, Violet, Amber, Mint, Rose, Thunder gradient), **Clock position** (Top / System / Centre), **Show on screen** (date, notification icons, battery),
 **Live wallpaper on AOD** (Normal / Full screen, the existing `thunder_live_aod_mode`) and a **Schedule** (from / until).
 `AodClockPainter.kt` (ids + the drawing of every clock; **identical copy lives in ThunderGlassEngine**, only the package line differs, keep both in sync), `AodKit.kt` (keys, preview `AodScreen`, schedule keeper `AodSchedule`).
 
@@ -66,7 +66,8 @@ screen that follows every choice), **Clock style** (System = stock clock untouch
 | `doze_always_on` | Settings.**Secure** | master switch (the system's own key, so Settings stays in sync) |
 | `thunder_aod_clock_style` | System | 0 System (stock), 1 Classic, 2 Stacked, 3 Thin, 4 Outline, 5 Mono, 6 Analog, 7 Thunder, 8 Words |
 | `thunder_aod_clock_color` | System | 0 White, 1 Ice, 2 Violet, 3 Amber, 4 Mint, 5 Rose, 6 Thunder gradient (ice `#BFE3FF` to violet `#C7B8FF`) |
-| `thunder_aod_show_date` / `_show_notifications` / `_show_battery` | System | 0 / 1, default 1 |
+| `thunder_aod_clock_position` | System | 0 System spot (follows the stock layout, moves up with notifications), 1 Top (default, like the preview), 2 Centre |
+| `thunder_aod_show_date` / `_show_notifications` / `_show_battery` | System | 0 / 1, default 1. Engine hides the system's own date / notification icons / battery text on 0 (best effort, by view name) |
 | `thunder_aod_schedule`, `_schedule_start`, `_schedule_end` | System | 0 / 1, minutes after midnight (default 22:00 to 07:00) |
 | `thunder_live_aod_mode` | System | 0 Normal, 1 Full screen (live wallpapers, see above) |
 

@@ -107,6 +107,7 @@ class AodActivity : Activity() {
         col.addView(previewCard(), gap())
         col.addView(clockSection(), gap())
         col.addView(colourSection(), gap())
+        col.addView(positionSection(), gap())
         col.addView(showSection(), gap())
         col.addView(wallpaperSection(), gap())
         col.addView(scheduleSection(), gap())
@@ -276,6 +277,7 @@ class AodActivity : Activity() {
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
         screen = AodScreen(this, style, color, false, false, 27).apply {
+            position = sysInt(AodKeys.POSITION, 1).coerceIn(0, 2)
             showDate = sysInt(AodKeys.DATE, 1) == 1
             showNotifs = sysInt(AodKeys.NOTIFS, 1) == 1
             showBattery = sysInt(AodKeys.BATTERY, 1) == 1
@@ -447,9 +449,29 @@ class AodActivity : Activity() {
         colorName.text = AodColors.NAMES[color]
     }
 
+    /** Where the clock sits. Segment index -> value: Top = 1, System = 0, Centre = 2. */
+    private fun positionSection(): View {
+        val card = newCard()
+        heading(card, "Clock position", "Top is like the preview. System follows the stock spot: lower, and it moves up when notifications come")
+        val values = intArrayOf(1, 0, 2)
+        val seg = Segment(this, listOf("Top", "System", "Centre"), pal, true) { i ->
+            if (put(AodKeys.POSITION, values[i])) {
+                screen.position = values[i]
+                Log2.i("aod pick: position=${values[i]}")
+            }
+        }
+        seg.select(values.indexOf(sysInt(AodKeys.POSITION, 1).coerceIn(0, 2)).coerceAtLeast(0), false)
+        card.addView(seg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = dp(20)
+            rightMargin = dp(20)
+            bottomMargin = dp(18)
+        })
+        return card
+    }
+
     private fun showSection(): View {
         val card = newCard()
-        heading(card, "Show on screen", "Saved now, the ROM side for these comes next")
+        heading(card, "Show on screen", "Off = the system's own date / icons / battery are hidden on the always-on display")
         switchRow(card, "Date", "Weekday and day", AodKeys.DATE, 1) { screen.showDate = it }
         switchRow(card, "Notification icons", "A quiet row of app icons", AodKeys.NOTIFS, 1) { screen.showNotifs = it }
         switchRow(card, "Battery", "Level at the bottom", AodKeys.BATTERY, 1) { screen.showBattery = it }
