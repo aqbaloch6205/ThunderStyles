@@ -32,6 +32,13 @@ Reads the ROM folder (scanned, nothing hard-coded per file):
   only reacts while the process is alive.
 - Answers `android.intent.action.SET_WALLPAPER`, so the launcher / Settings can open it as the wallpaper picker.
 
+## Unlock style
+Second live page (`UnlockActivity`): lock screen effects (Off, Water, Aura, Aurora, Prism, Bloom, Edge, Halo, Glint, Veil, Thunder,
+Stardust, Sonar, Random), "Home after unlock" (Off, Zoom, Rise, Soft, Spring, Ripple, Float, Drop, Sweep, Burst, Twist, Random) and a
+**Duration** card with two sliders (lock screen effect 0.5-3 s, home settle 0.3-2 s). New styles carry a Premium / Unique badge.
+`UnlockKit.kt` is a copy of the engine's `UnlockStyle.kt` / `UnlockSettle.kt` (ids, AGSL, maths): keep both in sync.
+Settings.System keys: `thunder_glass_unlock_style`, `thunder_glass_unlock_settle`, `thunder_glass_unlock_ripple_duration`, `thunder_glass_unlock_settle_duration`.
+
 ## Build
 GitHub -> Actions -> "Build Thunder Styles APK" -> artifact `ThunderStyles-apk`
 (`ThunderStyles-debugsigned.apk`; also `ThunderStyles.apk` platform-signed if the repo has the same secrets as ThunderSmartPage:

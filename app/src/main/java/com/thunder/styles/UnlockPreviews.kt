@@ -39,7 +39,7 @@ private val ICON_COLORS = intArrayOf(
  */
 internal class UnlockPreview(ctx: Context, private val style: Int) : View(ctx), Loop {
     private val density = resources.displayMetrics.density
-    private val agsl: RuntimeShader? = if (style == UnlockStyle.WATER) null else RuntimeShader(UnlockStyle.SOURCE)
+    private val agsl: RuntimeShader? = if (style == UnlockStyle.WATER || style == UnlockStyle.OFF) null else RuntimeShader(UnlockStyle.SOURCE)
     private val paint = Paint().also { p -> agsl?.let { p.shader = it } }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE }
     private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.FILL }
@@ -97,7 +97,10 @@ internal class UnlockPreview(ctx: Context, private val style: Int) : View(ctx), 
         val ox = w / 2f
         val oy = h * 0.80f
         val eff = if (style == UnlockStyle.RANDOM) dyn else style
-        if (t < 1f) {
+        if (eff == UnlockStyle.OFF) {
+            // "Off": a still lock screen, the sensor dot crossed out
+            canvas.drawLine(ox - 8f * density, oy + 8f * density, ox + 8f * density, oy - 8f * density, sensor)
+        } else if (t < 1f) {
             if (eff == UnlockStyle.WATER) {
                 drawWater(canvas, w, h, ox, oy)
             } else {
@@ -219,16 +222,23 @@ internal class SettlePreview(ctx: Context, private val style: Int) : View(ctx), 
             val cx = pad + cell * (c + 0.5f)
             val cy = if (r < 4) top + cell * 1.05f * (r + 0.5f) else dockY
             if (moving) {
-                UnlockSettle.icon(eff, t, UnlockSettle.order(eff, cx, cy, w, h), 1f, icon)
+                UnlockSettle.icon(
+                    eff, t, UnlockSettle.order(eff, cx, cy, w, h), 1f,
+                    ((cx - w / 2f) / (w / 2f)).coerceIn(-1f, 1f), ((cy - h / 2f) / (h / 2f)).coerceIn(-1f, 1f), icon
+                )
             } else {
-                icon.scale = 1f; icon.alpha = 1f; icon.ty = 0f
+                icon.scale = 1f; icon.alpha = 1f; icon.ty = 0f; icon.tx = 0f; icon.rot = 0f
             }
             val half = size * icon.scale / 2f
+            val x = cx + icon.tx * density * SETTLE_PREVIEW_SCALE
             val y = cy + icon.ty * density * SETTLE_PREVIEW_SCALE
             val col = ICON_COLORS[(i * 7) % ICON_COLORS.size]
             iconPaint.color = Color.argb((255f * icon.alpha).toInt(), Color.red(col), Color.green(col), Color.blue(col))
-            rect.set(cx - half, y - half, cx + half, y + half)
+            rect.set(x - half, y - half, x + half, y + half)
+            canvas.save()
+            canvas.rotate(icon.rot, x, y)
             canvas.drawRoundRect(rect, corner * icon.scale, corner * icon.scale, iconPaint)
+            canvas.restore()
         }
         canvas.restore()
 
