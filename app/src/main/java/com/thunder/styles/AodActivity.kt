@@ -302,7 +302,7 @@ class AodActivity : Activity() {
 
     private fun clockSection(): View {
         val card = newCard()
-        heading(card, "Clock style", "Shown at the top of the always-on screen")
+        heading(card, "Clock style", "System keeps the stock clock, the others replace it")
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             clipChildren = false
@@ -449,7 +449,7 @@ class AodActivity : Activity() {
 
     private fun showSection(): View {
         val card = newCard()
-        heading(card, "Show on screen", "Pick what stays under the clock")
+        heading(card, "Show on screen", "Saved now, the ROM side for these comes next")
         switchRow(card, "Date", "Weekday and day", AodKeys.DATE, 1) { screen.showDate = it }
         switchRow(card, "Notification icons", "A quiet row of app icons", AodKeys.NOTIFS, 1) { screen.showNotifs = it }
         switchRow(card, "Battery", "Level at the bottom", AodKeys.BATTERY, 1) { screen.showBattery = it }

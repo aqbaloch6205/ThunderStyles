@@ -56,15 +56,15 @@ Settings.System keys: `thunder_glass_unlock_style`, `thunder_glass_unlock_settle
 
 ## Always-on display
 Third live page (`AodActivity`, card "Always-on display" on Home). Top to bottom: master switch, live preview (a black AOD
-screen that follows every choice), **Clock style** (Classic, Stacked, Thin, Outline, Mono, Analog, Thunder, Words), **Clock colour**
+screen that follows every choice), **Clock style** (System = stock clock untouched, Classic, Stacked, Thin, Outline, Mono, Analog, Thunder, Words), **Clock colour**
 (White, Ice, Violet, Amber, Mint, Rose, Thunder gradient), **Show on screen** (date, notification icons, battery),
 **Live wallpaper on AOD** (Normal / Full screen, the existing `thunder_live_aod_mode`) and a **Schedule** (from / until).
-`AodKit.kt` holds the ids, the drawing of every clock (`AodScreen`) and the schedule keeper (`AodSchedule`).
+`AodClockPainter.kt` (ids + the drawing of every clock; **identical copy lives in ThunderGlassEngine**, only the package line differs, keep both in sync), `AodKit.kt` (keys, preview `AodScreen`, schedule keeper `AodSchedule`).
 
 | Key | Where | Meaning |
 |---|---|---|
 | `doze_always_on` | Settings.**Secure** | master switch (the system's own key, so Settings stays in sync) |
-| `thunder_aod_clock_style` | System | 0 Classic, 1 Stacked, 2 Thin, 3 Outline, 4 Mono, 5 Analog, 6 Thunder, 7 Words |
+| `thunder_aod_clock_style` | System | 0 System (stock), 1 Classic, 2 Stacked, 3 Thin, 4 Outline, 5 Mono, 6 Analog, 7 Thunder, 8 Words |
 | `thunder_aod_clock_color` | System | 0 White, 1 Ice, 2 Violet, 3 Amber, 4 Mint, 5 Rose, 6 Thunder gradient (ice `#BFE3FF` to violet `#C7B8FF`) |
 | `thunder_aod_show_date` / `_show_notifications` / `_show_battery` | System | 0 / 1, default 1 |
 | `thunder_aod_schedule`, `_schedule_start`, `_schedule_end` | System | 0 / 1, minutes after midnight (default 22:00 to 07:00) |
@@ -74,8 +74,9 @@ screen that follows every choice), **Clock style** (Classic, Stacked, Thin, Outl
   the wanted state changes (start / end time). A manual switch in between stays until the next time. No alarm permission needed.
 - **Needs `WRITE_SECURE_SETTINGS`** (master switch + schedule): platform key + the line in `privapp-permissions-thunderstyles.xml`
   (updated in this version, copy it again with the APK). Test install: `adb shell pm grant com.thunder.styles android.permission.WRITE_SECURE_SETTINGS`.
-- **What is still ROM side**: the real AOD clock is drawn by SystemUI. It must read `thunder_aod_clock_style` / `_color` / `_show_*`
-  (settings observer, same idea as the unlock keys). Styles only saves the choices and previews them.
+- **The real AOD clock** is drawn by ThunderGlassEngine (`AodOverlay`, see its README): style 0 touches nothing, 1-8 replace the stock
+  clock while the always-on display is showing. Needs the engine dex from the same version.
+- **Not wired on the ROM yet:** the three "Show on screen" switches (date, notification icons, battery) are saved but nothing reads them yet.
 
 ## Live wallpapers (where to put them)
 A live wallpaper is its **own APK** (a `WallpaperService`, e.g. `ThunderLiveSunset`). Styles finds it by itself: nothing to register,
