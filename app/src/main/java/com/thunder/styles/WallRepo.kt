@@ -3,10 +3,17 @@ package com.thunder.styles
 import java.io.File
 
 /** One wallpaper design = a Light and a Dark picture. */
-internal data class Design(val category: String, val name: String, val light: File?, val dark: File?) {
+internal data class Design(
+    val category: String,
+    val name: String,
+    val light: File?,
+    val dark: File?,
+    /** Shown instead of the folder name (used for the user's own gallery photos). */
+    val label: String? = null
+) {
     val id: String get() = "$category/$name"
     val title: String
-        get() = name.replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")
+        get() = label ?: name.replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")
     val categoryTitle: String get() = category.replace('_', ' ')
 
     /** The picture for the theme; falls back to the other one if a variant is missing. */

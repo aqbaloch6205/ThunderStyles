@@ -39,7 +39,13 @@ internal object Thumbs {
 
     fun load(f: File, cb: (Bitmap) -> Unit) {
         pool.execute {
-            val o = BitmapFactory.Options().apply { inSampleSize = 4 }
+            // 1 / 4 for the ROM wallpapers; big gallery photos get a bigger step so the grid stays light
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            try { BitmapFactory.decodeFile(f.path, bounds) } catch (t: Throwable) { }
+            val side = maxOf(bounds.outWidth, bounds.outHeight)
+            var step = 4
+            while (side / step > 700) step *= 2
+            val o = BitmapFactory.Options().apply { inSampleSize = step }
             val b = try { BitmapFactory.decodeFile(f.path, o) } catch (t: Throwable) { null }
             if (b != null) {
                 cache.put(f.path, b)

@@ -8,6 +8,13 @@
          Granted automatically with the platform key; a debug-signed test install asks the person once. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
 
+    <!-- Live page: lets the app list installed live wallpapers (package com.thunder.live.*) -->
+    <queries>
+        <intent>
+            <action android:name="android.service.wallpaper.WallpaperService" />
+        </intent>
+    </queries>
+
     <!-- persistent: on the ROM (/system_ext/priv-app) the process stays alive, so "Auto light / dark" can swap
          the wallpaper the moment the system theme changes. Ignored on a plain adb install. -->
     <application

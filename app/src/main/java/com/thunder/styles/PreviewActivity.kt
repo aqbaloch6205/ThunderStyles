@@ -44,6 +44,9 @@ class PreviewActivity : Activity() {
     private var night = false
     private var busy = false
     private var panelShown = true
+    /** A photo from the gallery (one picture, no Light / Dark, no Auto) instead of a ROM design. */
+    private var custom = false
+    private var galleryName: String? = null
 
     // views
     private lateinit var host: SwipeHost
@@ -87,15 +90,29 @@ class PreviewActivity : Activity() {
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.oem_zoom_in, R.anim.oem_zoom_behind)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.oem_zoom_back_in, R.anim.oem_zoom_out)
 
-        val all = WallRepo.load()
-        val start = all.indexOfFirst { it.id == intent.getStringExtra("id") }
-        if (start < 0) {
-            finish()
-            return
+        val gallery = intent.getStringExtra("gallery")
+        if (gallery != null) {
+            val g = Recents.galleryDesign(this, gallery)
+            if (g == null) {
+                finish()
+                return
+            }
+            custom = true
+            galleryName = gallery
+            designs = listOf(g)
+            index = 0
+            night = isNight(this)
+        } else {
+            val all = WallRepo.load()
+            val start = all.indexOfFirst { it.id == intent.getStringExtra("id") }
+            if (start < 0) {
+                finish()
+                return
+            }
+            designs = all
+            index = start
+            night = intent.getBooleanExtra("night", isNight(this))
         }
-        designs = all
-        index = start
-        night = intent.getBooleanExtra("night", isNight(this))
 
         val prefs = Prefs.of(this)
         buildUi(prefs.getInt("target", 2).coerceIn(0, 2))
@@ -173,6 +190,7 @@ class PreviewActivity : Activity() {
         }
         segTheme.select(if (night) 1 else 0, false)
         header.addView(segTheme, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (custom) segTheme.visibility = View.GONE   // a photo has only one picture
         panel.addView(header)
 
         // where the picture goes
@@ -215,6 +233,7 @@ class PreviewActivity : Activity() {
         panel.addView(autoBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(12) })
+        if (custom) autoBox.visibility = View.GONE   // Auto light / dark needs a Light and a Dark picture
 
         panel.onTone = { t -> paintTone(t) }
         paintTone(0f)
@@ -372,7 +391,7 @@ class PreviewActivity : Activity() {
     private fun onPageSettled(animateText: Boolean) {
         val d = designs[index]
         title.text = d.title
-        sub.text = "${d.categoryTitle}  ·  ${index + 1} of ${designs.size}"
+        sub.text = if (custom) "Gallery  ·  Your photo" else "${d.categoryTitle}  ·  ${index + 1} of ${designs.size}"
         val p = Prefs.of(this)
         autoSwitch.setChecked(p.getBoolean("auto_on", false) && p.getString("auto_id", null) == d.id, animate = animateText, notify = false)
         if (animateText) {
@@ -402,7 +421,14 @@ class PreviewActivity : Activity() {
         if (Thumbs.get(p) == null) Thumbs.load(f) { if (!isDestroyed) refresh() }
         try {
             decoder.execute {
-                val bmp = try { BitmapFactory.decodeFile(p) } catch (t: Throwable) { null }
+                val bmp = try {
+                    // ROM wallpapers decode 1:1; a big gallery photo is sampled down so it cannot run out of memory
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(p, bounds)
+                    var step = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / step > 2600) step *= 2
+                    BitmapFactory.decodeFile(p, BitmapFactory.Options().apply { inSampleSize = step })
+                } catch (t: Throwable) { null }
                 runOnUiThread {
                     pending.remove(p)
                     if (bmp != null && !isDestroyed) {
@@ -483,12 +509,23 @@ class PreviewActivity : Activity() {
         if (busy) return
         val f = fileAt(index) ?: return
         val which = targets[segTarget.index]
+        val d = designs[index]
+        val photo = galleryName
         busy = true
         applyBtn.busy()
         val t0 = SystemClock.uptimeMillis()
         val app = applicationContext
         Thread {
             val ok = Applier.apply(app, f, which)
+            if (ok) {
+                if (photo != null) {
+                    Recents.add(app, "g", photo)
+                    // otherwise "Auto light / dark" would replace the picked photo
+                    Prefs.of(app).edit().putBoolean("auto_on", false).apply()
+                } else {
+                    Recents.add(app, "d", d.id)
+                }
+            }
             runOnUiThread {
                 // keep the spinner visible long enough to be read
                 val wait = (700L - (SystemClock.uptimeMillis() - t0)).coerceAtLeast(0L)
@@ -512,7 +549,10 @@ class PreviewActivity : Activity() {
         val f = d.file(n) ?: return
         val app = applicationContext
         Thread {
-            if (Applier.apply(app, f, Applier.BOTH)) p.edit().putBoolean("auto_last", n).apply()
+            if (Applier.apply(app, f, Applier.BOTH)) {
+                p.edit().putBoolean("auto_last", n).apply()
+                Recents.add(app, "d", d.id)
+            }
         }.start()
     }
 
