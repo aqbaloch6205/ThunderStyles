@@ -11,11 +11,22 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.provider.Settings
 import android.view.SurfaceControlViewHost
 import android.view.SurfaceView
 
 /** Setting a live wallpaper: our own way first (platform key), the system's dialog as the fallback. */
 internal object LiveApply {
+    /** Settings.System: 0 = Normal AOD, 1 = Full-screen AOD. The live wallpaper (and later the engine) reads it. */
+    const val AOD_KEY = "thunder_live_aod_mode"
+
+    fun aodMode(ctx: Context): Int =
+        try { Settings.System.getInt(ctx.contentResolver, AOD_KEY, 0).coerceIn(0, 1) } catch (t: Throwable) { 0 }
+
+    /** false when WRITE_SETTINGS is not granted (debug install): the person can allow it from the Unlock page prompt. */
+    fun setAodMode(ctx: Context, mode: Int): Boolean =
+        try { Settings.System.putInt(ctx.contentResolver, AOD_KEY, mode) } catch (t: Throwable) { false }
+
     /**
      * Blocking. Sets [c] on [which] (Applier.HOME / LOCK / BOTH) without any dialog. Needs SET_WALLPAPER_COMPONENT, which
      * only the platform-signed ROM install has (and the hidden method is reachable for a system app). Returns false on a
@@ -97,6 +108,7 @@ internal class LiveHost(
         const val ATTACH = 1     // Styles -> live: token, w, h, display; replyTo
         const val STATE = 2      // Styles -> live: arg1 = 0 Home, 1 Lock, 2 AOD
         const val DETACH = 3
+        const val AOD_MODE = 4   // Styles -> live: arg1 = 0 Normal AOD, 1 Full-screen AOD
         const val PACKAGE = 10   // live -> Styles: "pkg" = SurfacePackage
     }
 
@@ -174,6 +186,11 @@ internal class LiveHost(
     /** 0 = Home, 1 = Lock, 2 = AOD (live wallpapers that do not know states ignore it). */
     fun setState(i: Int) {
         try { svc?.send(Message.obtain(null, STATE, i, 0)) } catch (t: Throwable) { }
+    }
+
+    /** 0 = Normal AOD (OEM style), 1 = Full-screen AOD. */
+    fun setAodMode(i: Int) {
+        try { svc?.send(Message.obtain(null, AOD_MODE, i, 0)) } catch (t: Throwable) { }
     }
 
     fun stop() {

@@ -74,6 +74,24 @@ no folder of pictures. Rules:
 ```
 6. Quick test without flashing: `adb install -r ThunderLiveSunset-debugsigned.apk`, then Wallpapers -> **Live**.
 
+### Home, Lock and AOD are separate (two kinds of AOD)
+A live wallpaper has **three surfaces: Home, Lock, AOD**, and AOD comes in **two kinds** like on OEM phones:
+
+| | Normal AOD (default) | Full-screen AOD |
+|---|---|---|
+| Look | black screen, thin outlines, a small object low / to the side | the whole artwork, dimmed to ~40 % |
+| Space | the top third is empty for the clock (and later widgets) | the clock sits on top of the sky |
+
+- Styles -> Live -> preview: state switch **Home / Lock / AOD**, and **AOD style: Normal / Full screen**. A preview clock shows where
+  the clock sits (preview aid only, the real clock is the ROM's). Apply saves the kind to `Settings.System` **`thunder_live_aod_mode`**
+  (0 Normal, 1 Full screen; needs WRITE_SETTINGS: platform key has it, a debug install asks once).
+- The live wallpaper reads that key every time the screen goes to AOD and watches it with a ContentObserver, so switching it in Styles
+  changes the AOD at once.
+- For the ROM flow (smali patches later): engine hook `onCommand("com.thunder.live.STATE", x, y, ...)`, x = 0 Home / 1 Lock / 2 AOD,
+  y = AOD kind (0 Normal, 1 Full screen; **send -1 to use `thunder_live_aod_mode`**). The preview service takes `STATE` (arg1) and `AOD_MODE` (arg1).
+- ThunderLiveSunset: Normal AOD has no sun, no contrail, outlines only, the jet small at the lower right; Full AOD keeps the dimmed
+  sky, a faint sun and the jet in mid sky.
+
 ### ROM: privapp permission (important)
 Direct apply needs `android.permission.SET_WALLPAPER_COMPONENT` (signature|privileged). Because ThunderStyles is in
 `/system_ext/priv-app`, copy `rom/privapp-permissions-thunderstyles.xml` to

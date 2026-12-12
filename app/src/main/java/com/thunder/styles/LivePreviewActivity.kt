@@ -46,6 +46,12 @@ class LivePreviewActivity : Activity() {
     private lateinit var segTarget: Segment
     private lateinit var applyBtn: ApplyButton
     private lateinit var note: TextView
+    private lateinit var segAod: Segment
+    private lateinit var aodLabel: TextView
+    private lateinit var clockBox: LinearLayout
+    private lateinit var clockText: TextView
+    private lateinit var clockDate: TextView
+    private var state = 0
 
     private val targets = intArrayOf(Applier.HOME, Applier.LOCK, Applier.BOTH)
 
@@ -108,6 +114,36 @@ class LivePreviewActivity : Activity() {
         stage.setOnClickListener { togglePanel() }
         root.addView(stage, match())
 
+        // preview aid: where the clock sits on Lock and on the two AOD kinds (the real clock is the ROM's)
+        clockBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            alpha = 0f
+            isClickable = false
+        }
+        val fmt = java.text.SimpleDateFormat("h:mm", java.util.Locale.getDefault())
+        val dfmt = java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault())
+        val now = java.util.Date()
+        clockText = TextView(this).apply {
+            text = fmt.format(now)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 84f)
+            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            setTextColor(Color.WHITE)
+            setShadowLayer(10f, 0f, 2f, 0x66000000)
+            includeFontPadding = false
+        }
+        clockDate = TextView(this).apply {
+            text = dfmt.format(now)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(0xE6FFFFFF.toInt())
+            setShadowLayer(8f, 0f, 2f, 0x66000000)
+        }
+        clockBox.addView(clockText)
+        clockBox.addView(clockDate)
+        root.addView(clockBox, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP
+        ))
+
         // back button
         back = GlassBox(this, 22, stage).apply {
             gravity = Gravity.CENTER
@@ -155,7 +191,11 @@ class LivePreviewActivity : Activity() {
         header.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
 
         // which state to look at: Home / Lock / AOD (shown only when the live picture is running)
-        segState = Segment(this, listOf("Home", "Lock", "AOD"), dark, false, Tone.track(0f)) { i -> host?.setState(i) }
+        segState = Segment(this, listOf("Home", "Lock", "AOD"), dark, false, Tone.track(0f)) { i ->
+            state = i
+            host?.setState(i)
+            placeClock(true)
+        }
         segState.select(0, false)
         segState.visibility = View.GONE
         header.addView(segState)
@@ -167,6 +207,29 @@ class LivePreviewActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
         }
         panel.addView(note)
+
+        // AOD comes in two kinds: Normal (OEM style, mostly black, clock on top) and Full screen (the whole artwork, dimmed)
+        val aodRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        aodLabel = TextView(this).apply {
+            text = "AOD style"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        aodRow.addView(aodLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        segAod = Segment(this, listOf("Normal", "Full screen"), dark, false, Tone.track(0f)) { i ->
+            host?.setAodMode(i)
+            // show it: jump to the AOD state
+            if (segState.visibility == View.VISIBLE && segState.index != 2) segState.select(2, true)
+            else placeClock(true)
+        }
+        segAod.select(LiveApply.aodMode(this), false)
+        aodRow.addView(segAod)
+        panel.addView(aodRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
 
         segTarget = Segment(this, listOf("Home screen", "Lock screen", "Both"), dark, true, Tone.track(0f)) { i ->
             Prefs.of(this).edit().putInt("target", i).apply()
@@ -190,6 +253,8 @@ class LivePreviewActivity : Activity() {
             (panel.layoutParams as FrameLayout.LayoutParams).bottomMargin = b.bottom + dp(14)
             (back.layoutParams as FrameLayout.LayoutParams).topMargin = b.top + dp(10)
             (badge.layoutParams as FrameLayout.LayoutParams).topMargin = b.top + dp(20)
+            (clockBox.layoutParams as FrameLayout.LayoutParams).topMargin = b.top
+            clockBox.requestLayout()
             panel.requestLayout()
             back.requestLayout()
             badge.requestLayout()
@@ -205,6 +270,8 @@ class LivePreviewActivity : Activity() {
         sub.setTextColor(Tone.sub(t))
         note.setTextColor(Tone.sub(t))
         segState.applyColors(Tone.track(t), Tone.text(t))
+        segAod.applyColors(Tone.track(t), Tone.text(t))
+        aodLabel.setTextColor(Tone.text(t))
         segTarget.applyColors(Tone.track(t), Tone.text(t))
     }
 
@@ -224,13 +291,34 @@ class LivePreviewActivity : Activity() {
         )
     }
 
+    /** Home: no clock. Lock: big clock at the top. Normal AOD: small and dim. Full-screen AOD: mid size, dimmed. */
+    private fun placeClock(animate: Boolean) {
+        val full = segAod.index == 1
+        val a: Float
+        val s: Float
+        val y: Float
+        when (state) {
+            0 -> { a = 0f; s = 1f; y = dp(70).toFloat() }
+            1 -> { a = 1f; s = 1f; y = dp(78).toFloat() }
+            else -> if (full) { a = .85f; s = .78f; y = dp(96).toFloat() } else { a = .7f; s = .62f; y = dp(100).toFloat() }
+        }
+        clockBox.pivotX = clockBox.width / 2f
+        clockBox.pivotY = 0f
+        if (!animate) {
+            clockBox.alpha = a; clockBox.scaleX = s; clockBox.scaleY = s; clockBox.translationY = y
+            return
+        }
+        clockBox.animate().alpha(a).scaleX(s).scaleY(s).translationY(y).setDuration(420).setInterpolator(Motion.fluid).start()
+    }
+
     private fun onLive(ok: Boolean) {
         if (isDestroyed) return
         if (ok) {
             cover.animate().alpha(0f).setDuration(450).setInterpolator(Motion.standard)
                 .withEndAction { cover.visibility = View.GONE }.start()
             segState.visibility = View.VISIBLE
-            note.text = "Playing live. Switch Home / Lock / AOD to see how it moves."
+            note.text = "Playing live. Home, Lock and AOD are separate; AOD has two styles."
+            host?.setAodMode(segAod.index)
         } else {
             surface.visibility = View.GONE
             note.text = "Live picture is not available here. The poster is shown."
@@ -269,10 +357,13 @@ class LivePreviewActivity : Activity() {
         val which = targets[segTarget.index]
         val app = applicationContext
         val comp = wall.component
+        val aod = segAod.index
         val t0 = SystemClock.uptimeMillis()
         Thread {
             val ok = LiveApply.setDirect(app, comp, which)
+            val aodSaved = LiveApply.setAodMode(app, aod)
             runOnUiThread {
+                if (!aodSaved) Toast.makeText(app, "AOD style not saved: allow Modify system settings for this app", Toast.LENGTH_LONG).show()
                 val wait = (700L - (SystemClock.uptimeMillis() - t0)).coerceAtLeast(0L)
                 applyBtn.postDelayed({
                     busy = false
