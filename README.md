@@ -147,6 +147,7 @@ privapp-permissions xml: see "ROM: privapp permission" above (needed for live ap
 `adb logcat -s ThunderStyles`
 
 ## Lock screen
+The preview and category chips stay fixed at the top; faces (3 per row) and behaviour settings scroll below.
 Page `LockscreenActivity`: master switch ("Thunder lock screen"), a live preview (Large clock / Small clock / Always-on),
 behaviour switches (burn-in protection, dynamic clock, instant reveal) and a gallery of the 86 clock faces
 (`assets/clock_faces/*.json`, grouped by category, drawn by the engine's own `ClockFaceView`). A tap on a face saves it.

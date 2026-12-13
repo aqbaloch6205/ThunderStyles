@@ -27,6 +27,7 @@ internal object LockPrefs {
 
     fun putInt(c: Context, key: String, v: Int) = edit(c, key) { putInt(key, v) }
     fun putBool(c: Context, key: String, v: Boolean) = edit(c, key) { putBoolean(key, v) }
+    fun putString(c: Context, key: String, v: String) = edit(c, key) { putString(key, v) }
     fun remove(c: Context, key: String) = edit(c, key) { remove(key) }
 
     private fun edit(c: Context, key: String, block: SharedPreferences.Editor.() -> Unit) {

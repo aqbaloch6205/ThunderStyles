@@ -2,6 +2,7 @@ package com.thunder.styles
 
 import android.app.Activity
 import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -14,6 +15,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -44,6 +46,8 @@ class LockscreenActivity : Activity() {
     private val pills = ArrayList<TextView>()
     private lateinit var master: OemSwitch
     private lateinit var holder: View
+    private var preview: View? = null
+    private val sections = ArrayList<Pair<String, View>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,20 +99,36 @@ class LockscreenActivity : Activity() {
         col.addView(masterCard(), gap())
         holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         (holder as LinearLayout).apply {
-            addView(previewCard(), gap())
-            addView(optionsCard(), gap())
             addView(facesSection())
+            val options = optionsCard()
+            sections += "Settings" to options
+            addView(options, gap())
         }
         col.addView(holder)
-        content.addView(ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(col)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        // preview and category chips stay on screen; only the faces and settings scroll
+        preview = previewCard().also {
+            content.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(16); rightMargin = dp(16)
+            })
+        }
+        content.addView(chipRow(scroll))
+        content.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         barsFor(night)
         showSelection(false)
         holder.alpha = if (master.checked) 1f else 0.38f
+        preview?.alpha = holder.alpha
+    }
+
+    // the editor may have changed the face
+    override fun onRestart() {
+        super.onRestart()
+        recreate()
     }
 
     override fun onDestroy() {
@@ -181,7 +201,9 @@ class LockscreenActivity : Activity() {
         val inner = master.onChange
         master.onChange = { on ->
             inner?.invoke(on)
-            if (::holder.isInitialized) holder.animate().alpha(if (on) 1f else 0.38f).setDuration(260).start()
+            val a = if (on) 1f else 0.38f
+            if (::holder.isInitialized) holder.animate().alpha(a).setDuration(260).start()
+            preview?.animate()?.alpha(a)?.setDuration(260)?.start()
         }
         return card
     }
@@ -189,7 +211,8 @@ class LockscreenActivity : Activity() {
     private fun previewCard(): View {
         if (faces.isEmpty()) return View(this)
         val card = newCard()
-        heading(card, "Preview", "Drawn by the same engine as the lock screen")
+        // about a third of the screen, so faces stay visible below it on any phone
+        val stageH = (resources.displayMetrics.heightPixels * 0.29f).toInt().coerceIn(dp(160), dp(290))
 
         val stage = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1B2447.toInt(), 0xFF3A2A5C.toInt(), 0xFF101524.toInt()))
@@ -200,9 +223,10 @@ class LockscreenActivity : Activity() {
             }
         }
         big = faceView(faces.getOrNull(selected))
-        stage.addView(FitFace(this, dp(250)).apply { addView(big) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)))
-        card.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)).apply {
-            leftMargin = dp(16); rightMargin = dp(16)
+        stage.setOnClickListener { startActivity(android.content.Intent(this, LockEditorActivity::class.java)) }
+        stage.addView(FitFace(this, stageH).apply { addView(big) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH))
+        card.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH).apply {
+            leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(10)
         })
 
         bigName = TextView(this).apply {
@@ -210,14 +234,14 @@ class LockscreenActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(pal.text)
             gravity = Gravity.CENTER
-            setPadding(dp(20), dp(12), dp(20), dp(4))
+            setPadding(dp(20), dp(8), dp(20), dp(2))
         }
         card.addView(bigName)
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(4), dp(12), dp(16))
+            setPadding(dp(8), dp(4), dp(8), dp(10))
         }
         listOf("Large clock", "Small clock", "Always-on").forEachIndexed { i, label ->
             val pill = TextView(this).apply {
@@ -236,6 +260,33 @@ class LockscreenActivity : Activity() {
         card.addView(row)
         paintPills()
         return card
+    }
+
+    private fun chipRow(scroll: ScrollView): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(10), dp(16), dp(6))
+        }
+        sections.forEach { (name, target) ->
+            row.addView(TextView(this).apply {
+                text = name
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(pal.text)
+                background = rounded(pal.chip, 18)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener {
+                    val r = Rect()
+                    target.getDrawingRect(r)
+                    scroll.offsetDescendantRectToMyCoords(target, r)
+                    scroll.smoothScrollTo(0, r.top)
+                }
+                pressScale()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        }
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        }
     }
 
     private fun optionsCard(): View {
@@ -263,6 +314,7 @@ class LockscreenActivity : Activity() {
         var delay = 0L
         groups.forEach { (category, list) ->
             section.addView(TextView(this).apply {
+                sections += category to this
                 text = category
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -272,16 +324,16 @@ class LockscreenActivity : Activity() {
             var k = 0
             while (k < list.size) {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                for (c in 0..1) {
+                for (c in 0..2) {
                     val idx = list.getOrNull(k + c)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (c == 0) rightMargin = dp(6) else leftMargin = dp(6)
+                        if (c > 0) leftMargin = dp(8)
                         bottomMargin = dp(12)
                     }
                     if (idx == null) row.addView(View(this), lp) else row.addView(tile(idx, delay.also { delay += 40 }), lp)
                 }
                 section.addView(row)
-                k += 2
+                k += 3
             }
         }
         return section
@@ -366,9 +418,10 @@ class LockscreenActivity : Activity() {
     }
 
     private fun showSelection(animate: Boolean) {
-        val face = faces.getOrNull(selected) ?: return
+        val preset = faces.getOrNull(selected) ?: return
+        val face = LockPrefs.string(this, PrefKeys.FACE_JSON)?.let { com.thunder.lock.data.mapper.ClockFaceJsonMapper.fromJson(it) } ?: preset
         if (::big.isInitialized && big.face != face) big.face = face
-        if (::bigName.isInitialized) bigName.text = face.name
+        if (::bigName.isInitialized) bigName.text = "${preset.name} (tap preview to edit)"
         tiles.forEach {
             it.frame.setStroke(if (it.index == selected) dp(3) else 0, pal.accent)
             if (animate && it.index == selected) it.box.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90)
@@ -376,7 +429,7 @@ class LockscreenActivity : Activity() {
         }
     }
 
-    private class FitFace(ctx: android.content.Context, private val fixedHeight: Int) : ViewGroup(ctx) {
+    internal class FitFace(ctx: android.content.Context, private val fixedHeight: Int) : ViewGroup(ctx) {
         override fun onMeasure(widthSpec: Int, heightSpec: Int) {
             val width = MeasureSpec.getSize(widthSpec)
             val child = getChildAt(0)
