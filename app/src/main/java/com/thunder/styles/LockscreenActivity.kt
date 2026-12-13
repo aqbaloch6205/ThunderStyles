@@ -83,7 +83,7 @@ class LockscreenActivity : Activity() {
             addView(Glyph(this@LockscreenActivity, "back", pal.text), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         bar.addView(TextView(this).apply {
-            text = "Lock screen"
+            text = "All styles"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(pal.text)
@@ -225,7 +225,7 @@ class LockscreenActivity : Activity() {
             }
         }
         big = faceView(faces.getOrNull(selected))
-        stage.setOnClickListener { startActivity(android.content.Intent(this, LockEditorActivity::class.java)) }
+        stage.setOnClickListener { finish() }
         stage.addView(FitFace(this, stageH - dp(24)).apply { addView(big) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH - dp(24), Gravity.CENTER))
         card.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH).apply {
             leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(10)
@@ -271,7 +271,7 @@ class LockscreenActivity : Activity() {
         }
         sections.forEach { (name, target) ->
             row.addView(TextView(this).apply {
-                text = name
+                text = name.replaceFirstChar { it.uppercase() }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(pal.text)
                 background = rounded(pal.chip, 18)
@@ -317,7 +317,7 @@ class LockscreenActivity : Activity() {
         groups.forEach { (category, list) ->
             section.addView(TextView(this).apply {
                 sections += category to this
-                text = category
+                text = category.replaceFirstChar { it.uppercase() }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(pal.sub)
@@ -423,7 +423,7 @@ class LockscreenActivity : Activity() {
         val preset = faces.getOrNull(selected) ?: return
         val face = LockPrefs.string(this, PrefKeys.FACE_JSON)?.let { com.thunder.lock.data.mapper.ClockFaceJsonMapper.fromJson(it) } ?: preset
         if (::big.isInitialized && big.face != face) big.face = face
-        if (::bigName.isInitialized) bigName.text = "${preset.name} (tap preview to edit)"
+        if (::bigName.isInitialized) bigName.text = preset.name
         tiles.forEach {
             it.frame.setStroke(if (it.index == selected) dp(3) else 0, pal.accent)
             if (animate && it.index == selected) it.box.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90)

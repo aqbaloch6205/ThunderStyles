@@ -23,7 +23,7 @@ class HomeActivity : Activity() {
     private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int, val target: Class<*>? = null)
 
     private val items = listOf(
-        Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt(), LockscreenActivity::class.java),
+        Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt(), LockEditorActivity::class.java),
         Item("Always-on display", "Styles, clocks and schedule", "sun", 0xFFFFA24C.toInt(), 0xFFFF6B6B.toInt()),
         Item("Unlock style", "Lock screen effect and home settle", "finger", 0xFF2EC4B6.toInt(), 0xFF3A86FF.toInt(), UnlockActivity::class.java),
         Item("Notification sounds", "Tones for messages and alerts", "bell", 0xFFFF6B9A.toInt(), 0xFFFF8E5E.toInt()),
@@ -197,7 +197,12 @@ class HomeActivity : Activity() {
             minimumHeight = dp(150)
             setPadding(dp(18), dp(18), dp(18), dp(16))
             setOnClickListener {
-                if (item.target != null) startActivity(Intent(this@HomeActivity, item.target))
+                if (item.target != null) try {
+                    startActivity(Intent(this@HomeActivity, item.target))
+                } catch (e: android.content.ActivityNotFoundException) {
+                    // package manager still has the old manifest (APK replaced without a reboot)
+                    Toast.makeText(this@HomeActivity, "Reboot once to finish the update", Toast.LENGTH_LONG).show()
+                }
                 else Toast.makeText(this@HomeActivity, "${item.title}: coming soon", Toast.LENGTH_SHORT).show()
             }
             pressScale()

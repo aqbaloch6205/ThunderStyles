@@ -32,6 +32,7 @@ class LockEditorActivity : Activity() {
     private val pages = ArrayList<FrameLayout>()
     private lateinit var scrim: View
     private lateinit var sizeBox: View
+    private lateinit var seek: SeekBar
     private val tabs = ArrayList<TextView>()
     private var large = 1f
     private var aod = 0f
@@ -63,6 +64,9 @@ class LockEditorActivity : Activity() {
         val bar = FrameLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
         bar.addView(pill("Cancel", 0x80000000.toInt()) { finish() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
         bar.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
+        bar.addView(pill("All styles", 0x80000000.toInt()) {
+            startActivity(android.content.Intent(this, LockscreenActivity::class.java))
+        }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL))
         root.addView(bar)
 
         val stageH = (resources.displayMetrics.heightPixels * 0.55f).toInt()
@@ -109,6 +113,7 @@ class LockEditorActivity : Activity() {
         sizeBox = sizes
         sizes.addView(label(12f).apply { text = "Clock size"; setPadding(0, dp(12), 0, dp(4)) })
         sizes.addView(SeekBar(this).apply {
+            seek = this
             min = 70
             max = 130
             progress = size
@@ -148,6 +153,16 @@ class LockEditorActivity : Activity() {
         out.putInt(KEY_INDEX, index)
         out.putString(KEY_COLOR, color)
         out.putInt(KEY_SIZE, size)
+    }
+
+    // a face may have been picked in "All styles"
+    override fun onRestart() {
+        super.onRestart()
+        index = (LockPrefs.int(this, PrefKeys.FACE_STYLE, ClockFaces.STYLE_BASE) - ClockFaces.STYLE_BASE).coerceIn(0, faces.lastIndex)
+        color = LockPrefs.string(this, KEY_COLOR)
+        size = LockPrefs.int(this, KEY_SIZE, 100)
+        seek.progress = size
+        apply()
     }
 
     private fun edited(at: Int = index): ClockFace {
@@ -280,6 +295,7 @@ class LockEditorActivity : Activity() {
 
     private fun save() {
         LockPrefs.putInt(this, PrefKeys.FACE_STYLE, ClockFaces.styleOf(index))
+        LockPrefs.putBool(this, PrefKeys.CLOCK_ENABLED, true)
         LockPrefs.putInt(this, KEY_SIZE, size)
         color?.let { LockPrefs.putString(this, KEY_COLOR, it) } ?: LockPrefs.remove(this, KEY_COLOR)
         if (color == null && size == 100) LockPrefs.remove(this, PrefKeys.FACE_JSON)
