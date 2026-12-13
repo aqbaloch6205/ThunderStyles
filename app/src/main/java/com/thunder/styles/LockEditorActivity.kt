@@ -411,6 +411,8 @@ class LockEditorActivity : Activity() {
             addView(homeMock, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
         })
+        // the clock's blur and glass sample the same picture the lock screen shows behind it
+        stageView.viewTreeObserver.addOnPreDrawListener { feedBackdrop(); true }
         // this screen's own picture is in place before the first frame (it is already decoded by the screens page)
         showWall(wall, false)
         apply(false)
@@ -582,6 +584,32 @@ class LockEditorActivity : Activity() {
     }
 
     /** Puts the picture behind the editor: at once when it is in memory, cross-faded otherwise. */
+    private val fed = java.util.WeakHashMap<ClockFaceView, android.graphics.Bitmap>()
+
+    /** Same as XMorph's editor canvas: hand each clock the wallpaper and where it sits relative to the clock. */
+    private fun feedBackdrop() {
+        val bitmap = (backdrop.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
+        if (backdrop.width == 0) return
+        val screen = IntArray(2)
+        backdrop.getLocationOnScreen(screen)
+        val fit = maxOf(backdrop.width.toFloat() / bitmap.width, backdrop.height.toFloat() / bitmap.height)
+        val w = bitmap.width * fit
+        val h = bitmap.height * fit
+        val at = IntArray(2)
+        val s = stageView.scaleX
+        for (i in 0..2) {
+            val clk = clock(i)
+            if (fed[clk] !== bitmap) {
+                fed[clk] = bitmap
+                clk.setBackdrop(bitmap)
+            }
+            clk.getLocationOnScreen(at)
+            val left = (screen[0] + (backdrop.width - w) / 2f - at[0]) / s
+            val top = (screen[1] + (backdrop.height - h) / 2f - at[1]) / s
+            clk.setBackdropFrame(android.graphics.RectF(left, top, left + w / s, top + h / s))
+        }
+    }
+
     private fun showWall(path: String, animate: Boolean) {
         if (path.isEmpty()) {
             backdrop.setImageDrawable(null)
