@@ -66,11 +66,6 @@
             android:theme="@style/Theme.Styles" />
 
         <activity
-            android:name=".AodActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Styles" />
-
-        <activity
             android:name=".LockscreenActivity"
             android:exported="false"
             android:theme="@style/Theme.Styles" />
