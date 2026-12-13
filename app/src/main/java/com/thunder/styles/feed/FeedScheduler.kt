@@ -25,19 +25,26 @@ object FeedScheduler {
 
     fun weather(c: Context) {
         val hours = WeatherFeed.settings(c).intervalHours.coerceAtLeast(1).toLong()
-        schedule(c, JobInfo.Builder(WEATHER, name(c))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPeriodic(TimeUnit.HOURS.toMillis(hours))
-            .setBackoffCriteria(TimeUnit.MINUTES.toMillis(5), JobInfo.BACKOFF_POLICY_LINEAR)
-            .setPersisted(true).build())
+        schedule(c) {
+            JobInfo.Builder(WEATHER, name(c))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(TimeUnit.HOURS.toMillis(hours))
+                .setBackoffCriteria(TimeUnit.MINUTES.toMillis(5), JobInfo.BACKOFF_POLICY_LINEAR)
+                .setPersisted(true).build()
+        }
     }
 
-    private fun calendar(c: Context) = schedule(c, JobInfo.Builder(CALENDAR, name(c))
-        .addTriggerContentUri(JobInfo.TriggerContentUri(CalendarContract.CONTENT_URI, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
-        .setPersisted(true).build())
+    /** Content-URI trigger jobs cannot be persisted (JobInfo throws). It is re-armed on every app start and after each run. */
+    private fun calendar(c: Context) = schedule(c) {
+        JobInfo.Builder(CALENDAR, name(c))
+            .addTriggerContentUri(JobInfo.TriggerContentUri(CalendarContract.CONTENT_URI, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
+            .build()
+    }
 
-    private fun steps(c: Context) = schedule(c, JobInfo.Builder(STEPS, name(c))
-        .setPeriodic(TimeUnit.MINUTES.toMillis(15)).setPersisted(true).build())
+    private fun steps(c: Context) = schedule(c) {
+        JobInfo.Builder(STEPS, name(c))
+            .setPeriodic(TimeUnit.MINUTES.toMillis(15)).setPersisted(true).build()
+    }
 
     /** Run everything once now (app start, or after a permission was granted). */
     fun refreshAll(c: Context) {
@@ -51,9 +58,10 @@ object FeedScheduler {
 
     private fun name(c: Context) = ComponentName(c, FeedJobService::class.java)
 
-    private fun schedule(c: Context, info: JobInfo) {
-        // never let a scheduling failure crash Application.onCreate
-        runCatching { c.getSystemService(JobScheduler::class.java)?.schedule(info) }
+    /** JobInfo.build() and schedule() both validate and can throw: keep both inside runCatching so Application.onCreate never dies. */
+    private fun schedule(c: Context, build: () -> JobInfo) {
+        runCatching { c.getSystemService(JobScheduler::class.java)?.schedule(build()) }
+            .onFailure { android.util.Log.e("FeedScheduler", "schedule failed", it) }
     }
 
     internal fun run(c: Context, id: Int): Boolean = when (id) {
