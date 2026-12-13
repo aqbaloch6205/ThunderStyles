@@ -127,7 +127,7 @@ internal object WallApply {
     fun to(c: Context, wall: String) {
         if (wall.isEmpty()) return
         val app = c.applicationContext
-        if (wall == LockPrefs.string(app, "wall_applied")) return
+        if (wall == LockPrefs.string(app, "wall_applied_both")) return
         val mine = latest.incrementAndGet()
         io.execute {
             if (mine != latest.get()) return@execute
@@ -136,7 +136,7 @@ internal object WallApply {
                 if (mine != latest.get()) return@execute
                 val both = WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
                 WallpaperManager.getInstance(app).setBitmap(b, null, true, both)
-                LockPrefs.putString(app, "wall_applied", wall)
+                LockPrefs.putString(app, "wall_applied_both", wall)
             } catch (e: IOException) {
                 android.util.Log.w("ThunderStyles", "screen wallpaper", e)
             }

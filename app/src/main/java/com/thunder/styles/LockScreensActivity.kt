@@ -129,7 +129,11 @@ class LockScreensActivity : Activity() {
         }
 
         // the window is black (theme): nothing of the phone's current wallpaper can show before the cards are ready
+        // black even if the old manifest theme is still cached (APK replaced without a reboot)
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
         val root = FrameLayout(this)
+        root.setBackgroundColor(Color.BLACK)
         root.clipChildren = false
         root.addView(deck, FrameLayout.LayoutParams(-1, ch, Gravity.CENTER))
         root.addView(caption, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(56) })
@@ -217,6 +221,8 @@ class LockScreensActivity : Activity() {
                     store()
                 }
                 build()
+                // Home must show the screen that is in use, whatever was set before
+                WallApply.to(this, screens[active].wall)
                 enter()
             }
         }.start()
