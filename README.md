@@ -177,3 +177,28 @@ How it reaches the lock screen (engine = `ThunderLockEngine` dex in framework.ja
 - Pictures no screen uses any more (cancelled picks, deleted screens) are removed from `files/screens/` (`Pics.prune`).
 
 Not built yet: face editor, weather / widgets / media pages, depth effect.
+
+## Lock screen data feed (weather, calendar, steps) — `com.thunder.styles.feed`
+The clock engine reads `weather_json`, `calendar_json` and `steps_today` from the mirror (`LockPrefs`). The app now writes them,
+with no WorkManager / coroutines / Health Connect (Styles has only core-ktx):
+
+| File | Job |
+|---|---|
+| `WeatherFeed` | settings + status (private prefs `feed_weather`), `refresh()` = location, Open-Meteo / OpenWeatherMap, MET Norway fallback, writes `weather_json` |
+| `OpenMeteoSource`, `MetNorwaySource`, `OpenWeatherMapSource`, `CityLookup`, `LocationSource`, `HttpJson`, `WeatherCodes` | ported from XMorphClock, blocking (background thread), English condition names |
+| `CalendarFeed` | next events (7 days) -> `calendar_json` |
+| `StepsFeed` | step counter sensor, per-day base -> `steps_today` |
+| `FeedScheduler` + `FeedJobService` | JobScheduler: weather every N hours (network), calendar on `CalendarContract` change, steps every 15 min; `start()` is called from `StylesApp.onCreate` |
+| `FontStore`, `ImageStore` | imported fonts / pictures are written straight into the engine's shared folder (`font_<id>.ttf`, `img_<id>.webp`), served by `LockPrefsProvider` |
+
+Permissions: `INTERNET`, `ACCESS_COARSE_LOCATION`, `READ_CALENDAR`, `ACTIVITY_RECOGNITION`. On the ROM copy
+`rom/default-permissions-thunderstyles.xml` to `/system_ext/etc/default-permissions/`. Test install:
+`adb shell pm grant com.thunder.styles android.permission.READ_CALENDAR` (same for the other two).
+
+## Editor logic (ported from XMorphClock, package `com.thunder.lock`)
+`domain/editor`: `ElementFactory`, `FaceBuilder`, `ItemPlacer`, `ItemSnapper`, `FaceFontRefs`, `FaceImageRefs`, `Match`.
+`domain/model`: `ElementKind`, `ItemBounds`, `SnapResult`, `FaceGrid`, `ClockGeometry`, `Weather*`, `CityMatch`.
+`data/mapper/CompositionJsonMapper`. These are app-only (not in the engine dex). "My faces" is intentionally not ported:
+Screens (`LockScreensActivity`) replace it.
+
+> Not compiled here (no Kotlin toolchain in the sandbox): first CI run will show any errors.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ROM: /system_ext/etc/default-permissions/default-permissions-thunderstyles.xml
+     Pre-grants the lock screen clock data permissions (weather location, calendar events, steps) so no prompt is needed. -->
+<exceptions>
+    <exception package="com.thunder.styles">
+        <permission name="android.permission.ACCESS_COARSE_LOCATION" fixed="false"/>
+        <permission name="android.permission.READ_CALENDAR" fixed="false"/>
+        <permission name="android.permission.ACTIVITY_RECOGNITION" fixed="false"/>
+    </exception>
+</exceptions>

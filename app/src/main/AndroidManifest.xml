@@ -17,6 +17,14 @@
          adb shell pm grant com.thunder.styles android.permission.WRITE_SECURE_SETTINGS -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
+    <!-- Lock screen data feed (weather, calendar, steps) for the clock engine. Runtime ones are pre-granted on the ROM with
+         rom/default-permissions-thunderstyles.xml; a test install can grant them with adb shell pm grant. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+
     <!-- Live page: lets the app list installed live wallpapers (package com.thunder.live.*) -->
     <queries>
         <intent>
@@ -89,6 +97,11 @@
             android:name=".PreviewActivity"
             android:exported="false"
             android:theme="@style/Theme.Styles" />
+
+        <service
+            android:name=".feed.FeedJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Lock screen engine: SystemUI reads its settings and files from here (STATUS_BAR_SERVICE = SystemUI only) -->
         <provider

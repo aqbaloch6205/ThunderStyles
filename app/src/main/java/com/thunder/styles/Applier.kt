@@ -48,6 +48,8 @@ class StylesApp : Application() {
         AutoTheme.onNight(this, isNight(this))
         // Lock screen engine settings for SystemUI
         LockPrefs.init(this)
+        // weather / calendar / steps for the lock screen clock
+        com.thunder.styles.feed.FeedScheduler.start(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
