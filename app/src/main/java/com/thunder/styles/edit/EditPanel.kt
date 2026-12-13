@@ -276,7 +276,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         }
         AlertDialog.Builder(ctx)
             .setTitle("Text")
-            .setView(input, ctx.dp(20), ctx.dp(8), ctx.dp(20), 0)
+            .setView(android.widget.FrameLayout(ctx).apply { setPadding(ctx.dp(20), ctx.dp(8), ctx.dp(20), 0); addView(input) })
             .setPositiveButton("OK") { _, _ ->
                 host.session.commit(host.session.withText(key, input.text.toString()))
                 host.edited()

@@ -884,7 +884,7 @@ class LockEditorActivity : Activity() {
         val input = android.widget.EditText(this).apply { hint = "Your text" }
         android.app.AlertDialog.Builder(this)
             .setTitle("Text")
-            .setView(input, dp(20), dp(8), dp(20), 0)
+            .setView(android.widget.FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) })
             .setPositiveButton("Add") { _, _ ->
                 val (boxes, maxY) = occupied()
                 added(session.addText(input.text.toString().ifBlank { "Text" }, boxes, maxY))
