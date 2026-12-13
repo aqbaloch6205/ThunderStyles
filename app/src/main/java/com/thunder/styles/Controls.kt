@@ -101,7 +101,19 @@ internal class Segment(
         val t = items.getOrNull(index)
         if (placed && t != null) {
             rect.set(dispL, t.top.toFloat(), dispR, t.bottom.toFloat())
+            // solid at rest, glassy with a bright rim only while gliding
+            val moving = anim?.isRunning == true
+            pill.style = Paint.Style.FILL
+            pill.alpha = if (moving) 110 else 255
             c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, pill)
+            if (moving) {
+                pill.style = Paint.Style.STROKE
+                pill.strokeWidth = 2 * resources.displayMetrics.density
+                pill.color = Color.WHITE
+                c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, pill)
+                pill.color = pal.accent
+                postInvalidateOnAnimation()
+            }
         }
         super.dispatchDraw(c)
     }

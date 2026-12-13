@@ -281,7 +281,7 @@ class UnlockActivity : Activity() {
         line.addView(value)
         box.addView(line)
         val tint = ColorStateList.valueOf(pal.accent)
-        box.addView(SeekBar(this).apply {
+        box.addView(GlassSlider(this).apply {
             this.max = hi - lo
             progress = cur - lo
             progressTintList = tint

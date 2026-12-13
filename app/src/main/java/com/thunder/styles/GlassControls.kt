@@ -89,6 +89,7 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
     private var target = 0
     private var stretch = 0f
     private var downX = 0f
+    private var dragging = false
     private var anim: ValueAnimator? = null
 
     init { setWillNotDraw(false); clipChildren = false }
@@ -125,12 +126,21 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
         val lift = stretch * 8 * d
         val pill = RectF(pos * w + 3 * d - grow, 3 * d - lift, (pos + 1) * w - 3 * d + grow, height - 3 * d + lift)
         canvas.glass(RectF(0f, 0f, width.toFloat(), height.toFloat()), p, 0x2E808890, d)
+        // at rest: full solid blue. Glass only while the pill is moving.
+        if (anim?.isRunning != true && !dragging) {
+            p.shader = null
+            p.style = Paint.Style.FILL
+            p.color = 0xFF4C6FFF.toInt()
+            canvas.drawRoundRect(pill, pill.height() / 2, pill.height() / 2, p)
+            return super.dispatchDraw(canvas)
+        }
+        postInvalidateOnAnimation()
         canvas.save()
         glassLens.cut(canvas, pill)
         super.dispatchDraw(canvas)
         canvas.restore()
         glassLens.draw(canvas, pill) { c ->
-            c.drawColor(0x550A84FF)
+            c.drawColor(0x884C6FFF.toInt())
             for (i in 0 until childCount) {
                 val t = getChildAt(i) as android.widget.TextView
                 val text = Paint(t.paint).apply { color = t.currentTextColor; textAlign = Paint.Align.CENTER }
@@ -150,9 +160,10 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val at = (e.x / width * childCount - 0.5f).coerceIn(0f, childCount - 1f)
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> { anim?.cancel(); pos = at; stretch = 0.15f; invalidate() }
+            MotionEvent.ACTION_MOVE -> { dragging = true; anim?.cancel(); pos = at; stretch = 0.15f; invalidate() }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val i = at.roundToInt()
+                dragging = false
                 stretch = 0f
                 glide(target.toFloat())
                 getChildAt(i).performClick()

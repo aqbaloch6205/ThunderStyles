@@ -243,7 +243,7 @@ class LockEditorActivity : Activity() {
         barRow.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
         root.addView(barRow)
 
-        val stageH = (resources.displayMetrics.heightPixels * 0.55f).toInt()
+        val stageH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
         val stage = object : FrameLayout(this) {
             override fun onInterceptTouchEvent(ev: MotionEvent) = true
         }
@@ -258,6 +258,9 @@ class LockEditorActivity : Activity() {
         stage.addView(overlay, FrameLayout.LayoutParams(MATCH, stageH))
         stage.setOnTouchListener(Swipe())
         stageView = stage
+        // the clock keeps its lock-screen size; never crop it to the area above the sheet
+        stage.clipChildren = false
+        root.clipChildren = false
         root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         name = label(15f).apply {
@@ -335,7 +338,7 @@ class LockEditorActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_ALWAYS
             addView(row)
         }
-        seek = SeekBar(this).apply {
+        seek = GlassSlider(this).apply {
             min = 70
             max = 130
             progress = size
@@ -1070,7 +1073,7 @@ class LockEditorActivity : Activity() {
                 val glide = t.parent as? GlassSegments
                 glide?.select(on)
                 t.background = rounded(if (i == on && glide == null) ACCENT else 0x00000000, 20)
-                t.setTextColor(if (i == on && glide == null) Color.WHITE else ink)
+                t.setTextColor(if (i == on) Color.WHITE else ink)
             }
         }
         panels.forEachIndexed { i, v ->
