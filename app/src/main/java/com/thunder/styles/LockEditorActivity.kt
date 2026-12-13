@@ -408,6 +408,11 @@ class LockEditorActivity : Activity() {
             t.contentDescription = t.text
             t.text = ""
             t.setCompoundDrawables(null, TabIcon(i, resources.displayMetrics.density), null, null)
+            // a top drawable is drawn at the top padding and the (empty) text line still takes room below it, which
+            // pushed the icon above the pill's centre: cancel that line and pad evenly so the icon sits dead centre
+            t.includeFontPadding = false
+            t.compoundDrawablePadding = -t.lineHeight
+            t.setPadding(dp(2), dp(12), dp(2), dp(12))
         }
         sheet.addView(tabRow)
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })

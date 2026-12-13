@@ -153,13 +153,13 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
         super.dispatchDraw(canvas)
         canvas.restore()
         glassLens.draw(canvas, pill) { c ->
-            c.drawColor(0x884C6FFF.toInt())
+            c.drawColor(0x2AFFFFFF)
             for (i in 0 until childCount) {
                 val t = getChildAt(i) as android.widget.TextView
                 val text = Paint(t.paint).apply { color = t.currentTextColor; textAlign = Paint.Align.CENTER }
                 (t.compoundDrawables[1] as? TabIcon)?.let {
                     c.save()
-                    c.translate(t.left + (t.width - it.bounds.width()) / 2f, t.top + t.paddingTop.toFloat())
+                    c.translate(t.left + (t.width - it.bounds.width()) / 2f, t.top + (t.height - it.bounds.height()) / 2f)
                     it.draw(c)
                     c.restore()
                 }
