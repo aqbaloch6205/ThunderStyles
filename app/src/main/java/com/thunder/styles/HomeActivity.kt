@@ -26,6 +26,7 @@ class HomeActivity : Activity() {
         Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt(), LockScreensActivity::class.java),
         Item("Always-on display", "Styles, clocks and schedule", "sun", 0xFFFFA24C.toInt(), 0xFFFF6B6B.toInt()),
         Item("Unlock style", "Lock screen effect and home settle", "finger", 0xFF2EC4B6.toInt(), 0xFF3A86FF.toInt(), UnlockActivity::class.java),
+        Item("Weather", "City, service and updates", "sun", 0xFF38BDF8.toInt(), 0xFF3A86FF.toInt(), WeatherSettingsActivity::class.java),
         Item("Notification sounds", "Tones for messages and alerts", "bell", 0xFFFF6B9A.toInt(), 0xFFFF8E5E.toInt()),
         Item("Ringtones", "Call tones and per-contact sounds", "music", 0xFF8E63FF.toInt(), 0xFF5B7CFF.toInt()),
         Item("Clock", "Home and lock clock styles", "clock", 0xFF3DDC97.toInt(), 0xFF2EC4B6.toInt()),

@@ -1,0 +1,395 @@
+package com.thunder.styles.edit
+
+import android.app.AlertDialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import com.thunder.lock.domain.model.ClockFace
+import com.thunder.lock.domain.model.EditScope
+import com.thunder.lock.domain.model.FaceAlign
+import com.thunder.lock.domain.model.FaceTextEffect
+import com.thunder.lock.domain.model.StyleKey
+import com.thunder.lock.engine.BundledFonts
+import com.thunder.styles.dp
+import com.thunder.styles.feed.FontStore
+import com.thunder.styles.pressScale
+import com.thunder.styles.rounded
+
+/**
+ * The "Edit" tab of the editor (Views, no Compose): add / remove / reorder / group, undo and redo, and the settings of the
+ * selected element (colour, font, weight, scale, opacity, rotation, effect, align). It only edits the [EditSession];
+ * the activity owns the stage and the selection.
+ */
+internal class EditPanel(private val ctx: Context, private val host: Host, private val colors: List<String>) {
+
+    interface Host {
+        val session: EditSession
+        val scope: EditScope
+        val selected: String?
+        val grouping: Boolean
+        val groupCount: Int
+
+        /** A change was committed to the session: rebuild the stage and the panel. */
+        fun edited()
+
+        /** Live preview while a slider moves (not committed yet). */
+        fun preview(face: ClockFace)
+        fun add()
+        fun pickFont()
+        fun weatherSettings()
+        fun toggleGrouping()
+        fun doGroup()
+        fun doUngroup()
+        fun doRemove()
+        fun order(steps: Int)
+        fun undo()
+        fun redo()
+        fun reset()
+    }
+
+    private val large get() = host.scope != EditScope.SMALL
+    private val chips = ArrayList<TextView>()
+    private val labels = ArrayList<TextView>()
+    private val seeks = ArrayList<SeekBar>()
+    private var ink = Color.WHITE
+    private var dark = true
+
+    private val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val top = row()
+    private val selectionBlock = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val textBlock = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val actions = row()
+    private val dots = row()
+    private val looks = row()
+    private val fonts = row()
+    private val hint = label("Tap an element on the screen to edit it. Drag it to move; it snaps to the others.", 12f)
+
+    private lateinit var undoChip: TextView
+    private lateinit var redoChip: TextView
+    private lateinit var groupChip: TextView
+    private lateinit var ungroupChip: TextView
+    private lateinit var textChip: TextView
+    private val effectChips = ArrayList<Pair<FaceTextEffect, TextView>>()
+    private val alignChips = ArrayList<Pair<FaceAlign, TextView>>()
+    private val dotViews = ArrayList<Pair<String, View>>()
+    private val fontChips = ArrayList<Pair<String, TextView>>()
+    private lateinit var scale: SeekBar
+    private lateinit var weight: SeekBar
+    private lateinit var opacity: SeekBar
+    private lateinit var rotation: SeekBar
+    private val scaleText = label("", 12f)
+    private val weightText = label("", 12f)
+    private val opacityText = label("", 12f)
+    private val rotationText = label("", 12f)
+
+    /** What the slider moves, with the face it started from. */
+    private class Drag(val before: EditSession.Snap, val base: ClockFace)
+
+    val view: View
+
+    init {
+        val s = host
+        top.first.apply {
+            addView(chip("+ Add") { s.add() })
+            undoChip = chip("Undo") { s.undo() }.also { addView(it) }
+            redoChip = chip("Redo") { s.redo() }.also { addView(it) }
+            groupChip = chip("Group") { if (s.grouping && s.groupCount >= 2) s.doGroup() else s.toggleGrouping() }.also { addView(it) }
+            addView(chip("Reset") { s.reset() })
+            addView(chip("Weather") { s.weatherSettings() })
+        }
+        column.addView(top.second)
+        column.addView(hint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) })
+
+        actions.first.apply {
+            addView(chip("Front") { s.order(1) })
+            addView(chip("Back") { s.order(-1) })
+            ungroupChip = chip("Ungroup") { s.doUngroup() }.also { addView(it) }
+            addView(chip("Delete") { s.doRemove() })
+        }
+        selectionBlock.addView(actions.second)
+
+        // colour
+        colors.forEach { c ->
+            val dot = View(ctx).apply {
+                setOnClickListener { recolor(c) }
+                pressScale()
+            }
+            dotViews += c to dot
+            dots.first.addView(dot, LinearLayout.LayoutParams(ctx.dp(34), ctx.dp(34)).apply { rightMargin = ctx.dp(8) })
+        }
+        selectionBlock.addView(section("Colour"))
+        selectionBlock.addView(dots.second)
+
+        // effect + align
+        FaceTextEffect.entries.forEach { e ->
+            val c = chip(e.name.lowercase().replaceFirstChar { it.uppercase() }) { effect(e) }
+            effectChips += e to c
+            looks.first.addView(c)
+        }
+        FaceAlign.entries.forEach { a ->
+            val c = chip(a.name.lowercase().replaceFirstChar { it.uppercase() }) { align(a) }
+            alignChips += a to c
+            looks.first.addView(c)
+        }
+        selectionBlock.addView(section("Look"))
+        selectionBlock.addView(looks.second)
+
+        scale = slider("Scale", scaleText, 40, 250, 100) { base, v -> host.session.scaled(base, key(), large, v / 100f) }.also { selectionBlock.addView(it.first) }.second
+        rotation = slider("Rotation", rotationText, -180, 180, 0) { base, v -> host.session.write(base, key(), host.scope, StyleKey.ROTATION, v.toFloat()) }.also { selectionBlock.addView(it.first) }.second
+        opacity = slider("Opacity", opacityText, 0, 100, 100) { base, v -> host.session.write(base, key(), host.scope, StyleKey.OPACITY, v / 100f) }.also { selectionBlock.addView(it.first) }.second
+
+        // text only
+        textChip = chip("Edit text") { editText() }
+        textBlock.addView(textChip.let { row().also { r -> r.first.addView(textChip) }.second })
+        weight = slider("Weight", weightText, 100, 900, 500) { base, v -> host.session.write(base, key(), host.scope, StyleKey.WEIGHT, v.toFloat()) }.also { textBlock.addView(it.first) }.second
+        textBlock.addView(section("Font"))
+        textBlock.addView(fonts.second)
+        selectionBlock.addView(textBlock)
+        column.addView(selectionBlock)
+
+        view = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            addView(column, ViewGroup.LayoutParams(-1, -2))
+        }
+        buildFonts()
+        refresh()
+    }
+
+    private fun key(): String = host.selected.orEmpty()
+
+    // ---- state --------------------------------------------------------------------------------------------------
+
+    /** Reads the session and the selection into the controls. */
+    fun refresh() {
+        val s = host.session
+        val key = host.selected
+        undoChip.alpha = if (s.canUndo) 1f else 0.35f
+        redoChip.alpha = if (s.canRedo) 1f else 0.35f
+        groupChip.text = when {
+            host.grouping && host.groupCount >= 2 -> "Group ${host.groupCount}"
+            host.grouping -> "Pick items"
+            else -> "Group"
+        }
+        hint.text = if (host.grouping) "Tap the items to group, then tap Group." else "Tap an element on the screen to edit it. Drag it to move; it snaps to the others."
+        hint.visibility = if (key == null || host.grouping) View.VISIBLE else View.GONE
+        selectionBlock.visibility = if (key == null || host.grouping) View.GONE else View.VISIBLE
+        if (key != null) {
+            ungroupChip.visibility = if (s.isGroup(key)) View.VISIBLE else View.GONE
+            val text = s.fontOf(key) != null
+            textBlock.visibility = if (text) View.VISIBLE else View.GONE
+            textChip.visibility = if (s.textOf(key) != null) View.VISIBLE else View.GONE
+            set(scale, scaleText, 100, "%")
+            set(rotation, rotationText, s.read(key, host.scope, StyleKey.ROTATION).toInt(), "°")
+            set(opacity, opacityText, (s.read(key, host.scope, StyleKey.OPACITY) * 100f).toInt(), "%")
+            set(weight, weightText, s.read(key, host.scope, StyleKey.WEIGHT).toInt(), "")
+        }
+        paint()
+    }
+
+    /** Light or dark glass behind the panel. */
+    fun restyle(ink: Int, dark: Boolean) {
+        this.ink = ink
+        this.dark = dark
+        paint()
+    }
+
+    private fun paint() {
+        val s = host.session
+        val key = host.selected
+        val chipFill = if (dark) 0x26FFFFFF else 0x1A000000
+        chips.forEach { it.setTextColor(ink); it.background = ctx.rounded(chipFill, 18) }
+        labels.forEach { it.setTextColor(ink and 0x00FFFFFF or 0xB3000000.toInt()) }
+        val tint = ColorStateList.valueOf(ACCENT)
+        seeks.forEach { it.progressTintList = tint; it.thumbTintList = tint }
+        if (host.grouping) groupChip.background = ctx.rounded(0xFFFFB020.toInt(), 18)
+        if (key == null) return
+        val color = s.color(key, host.scope).uppercase()
+        dotViews.forEach { (c, v) ->
+            val on = c.equals(color, true)
+            v.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(c))
+                setStroke(ctx.dp(if (on) 3 else 1), if (on) ACCENT else 0x55808080)
+            }
+        }
+        val effect = s.effect(key, host.scope)
+        effectChips.forEach { (e, c) -> mark(c, e == effect) }
+        val align = s.align(key, large)
+        alignChips.forEach { (a, c) -> mark(c, a == align) }
+        val font = s.fontOf(key).orEmpty()
+        fontChips.forEach { (f, c) -> mark(c, font.substringBefore('?') == f) }
+    }
+
+    private fun mark(chip: TextView, on: Boolean) {
+        if (on) {
+            chip.background = ctx.rounded(ACCENT, 18)
+            chip.setTextColor(Color.WHITE)
+        }
+    }
+
+    // ---- edits ----------------------------------------------------------------------------------------------------
+
+    private fun recolor(c: String) {
+        val key = host.selected ?: return
+        val s = host.session
+        val next = listOf(EditScope.LARGE, EditScope.SMALL).fold(s.face) { f, scope -> s.withColor(f, key, scope, c) }
+        s.commit(if (host.scope == EditScope.AOD) s.withColor(next, key, EditScope.AOD, c) else next)
+        host.edited()
+    }
+
+    private fun effect(e: FaceTextEffect) {
+        val key = host.selected ?: return
+        host.session.commit(host.session.withEffect(key, host.scope, e))
+        host.edited()
+    }
+
+    private fun align(a: FaceAlign) {
+        val key = host.selected ?: return
+        host.session.commit(host.session.withAlign(key, large, a))
+        host.edited()
+    }
+
+    private fun font(id: String) {
+        val key = host.selected ?: return
+        host.session.commit(host.session.withFont(key, id))
+        host.edited()
+    }
+
+    private fun editText() {
+        val key = host.selected ?: return
+        val current = host.session.textOf(key) ?: return
+        val input = EditText(ctx).apply {
+            setText(current)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSelection(current.length)
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("Text")
+            .setView(input, ctx.dp(20), ctx.dp(8), ctx.dp(20), 0)
+            .setPositiveButton("OK") { _, _ ->
+                host.session.commit(host.session.withText(key, input.text.toString()))
+                host.edited()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---- font chips -----------------------------------------------------------------------------------------------------
+
+    /** Bundled fonts and the ones the user imported; the import chip hands over to the activity's picker. */
+    fun buildFonts() {
+        fonts.first.removeAllViews()
+        fontChips.clear()
+        fonts.first.addView(chip("+ Import") { host.pickFont() })
+        val imported = try { FontStore(ctx).list() } catch (_: Exception) { emptyList() }
+        imported.forEach { u ->
+            val c = chip(u.name) { font(u.family) }
+            fontChips += u.family to c
+            fonts.first.addView(c)
+        }
+        BundledFonts.ids.keys.filter { it != "symbols" }.forEach { name ->
+            val id = BundledFonts.SCHEME + name
+            val c = chip(name.replace('_', ' ').replaceFirstChar { it.uppercase() }) { font(id) }
+            fontChips += id to c
+            fonts.first.addView(c)
+        }
+        paint()
+    }
+
+    // ---- building blocks ----------------------------------------------------------------------------------------------
+
+    private fun row(): Pair<LinearLayout, HorizontalScrollView> {
+        val inner = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+        val scroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+            addView(inner)
+        }
+        return inner to scroll
+    }
+
+    private fun label(text: String, sp: Float) = TextView(ctx).apply {
+        this.text = text
+        textSize = sp
+        labels += this
+    }
+
+    private fun section(title: String) = label(title, 12f).apply { setPadding(ctx.dp(2), ctx.dp(12), 0, ctx.dp(6)) }
+
+    private fun chip(title: String, onTap: () -> Unit): TextView = TextView(ctx).apply {
+        text = title
+        textSize = 13f
+        gravity = Gravity.CENTER
+        setPadding(ctx.dp(14), ctx.dp(8), ctx.dp(14), ctx.dp(8))
+        setOnClickListener { onTap() }
+        pressScale()
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ctx.dp(8) }
+        chips += this
+    }
+
+    private var drag: Drag? = null
+
+    /**
+     * Title + value on one line, slider below. [apply] turns (face the drag started from, slider value) into the previewed
+     * face; the change is committed to the session once, when the finger lifts.
+     */
+    private fun slider(title: String, value: TextView, min: Int, max: Int, start: Int, apply: (ClockFace, Int) -> ClockFace): Pair<View, SeekBar> {
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val head = LinearLayout(ctx)
+        head.addView(label(title, 12f), LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(value)
+        box.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
+        val bar = SeekBar(ctx).apply {
+            this.min = min
+            this.max = max
+            progress = start
+            seeks += this
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private var last: ClockFace? = null
+
+                override fun onStartTrackingTouch(s: SeekBar) {
+                    drag = Drag(host.session.snap(), host.session.face)
+                    last = null
+                }
+
+                override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) {
+                    if (!user) return
+                    val d = drag ?: return
+                    value.text = p.toString()
+                    val f = apply(d.base, p)
+                    last = f
+                    host.preview(f)
+                }
+
+                override fun onStopTrackingTouch(s: SeekBar) {
+                    val d = drag ?: return
+                    drag = null
+                    last?.let { host.session.commit(d.before, it) }
+                    host.edited()
+                }
+            })
+        }
+        box.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        return box to bar
+    }
+
+    private fun set(bar: SeekBar, text: TextView, v: Int, unit: String) {
+        bar.progress = v.coerceIn(bar.min, bar.max)
+        text.text = "$v$unit"
+    }
+
+    private companion object {
+        const val ACCENT = 0xFF4C6FFF.toInt()
+    }
+}

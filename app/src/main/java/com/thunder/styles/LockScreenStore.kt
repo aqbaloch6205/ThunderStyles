@@ -7,6 +7,7 @@ import com.thunder.lock.data.source.PrefKeys
 import com.thunder.lock.domain.editor.FaceEditor
 import com.thunder.lock.domain.model.ClockFace
 import com.thunder.lock.domain.model.EditScope
+import com.thunder.styles.edit.CustomScreen
 
 internal fun styled(preset: ClockFace, color: String?, size: Int): ClockFace {
     var face = preset
@@ -19,12 +20,22 @@ internal fun styled(preset: ClockFace, color: String?, size: Int): ClockFace {
     return face
 }
 
-/** Writes one screen into the settings the lock screen engine reads. */
-internal fun writeScreen(c: Context, preset: ClockFace, index: Int, color: String?, size: Int) {
+/**
+ * Writes one screen into the settings the lock screen engine reads. A screen whose clock was edited carries [custom]
+ * (see [CustomScreen]): its composed face is what the engine draws, and the parts stay in `editor_custom` for the editor.
+ */
+internal fun writeScreen(c: Context, preset: ClockFace, index: Int, color: String?, size: Int, custom: String? = null) {
     LockPrefs.putBool(c, PrefKeys.CLOCK_ENABLED, true)
     LockPrefs.putInt(c, PrefKeys.FACE_STYLE, ClockFaces.styleOf(index))
     LockPrefs.putInt(c, "editor_size", size)
     if (color != null) LockPrefs.putString(c, "editor_color", color) else LockPrefs.remove(c, "editor_color")
+    val face = CustomScreen.face(custom)
+    if (custom != null && face != null) {
+        LockPrefs.putString(c, "editor_custom", custom)
+        LockPrefs.putString(c, PrefKeys.FACE_JSON, ClockFaceJsonMapper.toJson(face))
+        return
+    }
+    LockPrefs.remove(c, "editor_custom")
     if (color == null && size == 100) LockPrefs.remove(c, PrefKeys.FACE_JSON)
     else LockPrefs.putString(c, PrefKeys.FACE_JSON, ClockFaceJsonMapper.toJson(styled(preset, color, size)))
 }

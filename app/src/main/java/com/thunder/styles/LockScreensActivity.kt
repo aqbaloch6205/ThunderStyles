@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
  * A screen is a Lock screen and a Home screen that share one wallpaper.
  */
 class LockScreensActivity : Activity() {
-    private data class Screen(val face: Int, val color: String?, val size: Int, val wall: String)
+    private data class Screen(val face: Int, val color: String?, val size: Int, val wall: String, val custom: String? = null)
 
     private inner class Card(var screen: Screen) {
         var corner = dp(36).toFloat()
@@ -165,6 +165,9 @@ class LockScreensActivity : Activity() {
         super.onDestroy()
     }
 
+    /** Weather, calendar, steps (real when the feed has run, sample otherwise) so edited elements show something on the cards. */
+    private val cardData by lazy { com.thunder.styles.edit.EditorData.build(this) }
+
     private fun current() = pos.roundToInt().coerceIn(0, screens.lastIndex)
 
     private fun prefsScreen() = Screen(
@@ -172,6 +175,7 @@ class LockScreensActivity : Activity() {
         LockPrefs.string(this, "editor_color"),
         LockPrefs.int(this, "editor_size", 100),
         LockPrefs.string(this, "editor_wall") ?: "",
+        LockPrefs.string(this, "editor_custom")
     )
 
     private fun load() {
@@ -179,7 +183,7 @@ class LockScreensActivity : Activity() {
             val a = JSONArray(LockPrefs.string(this, "editor_screens") ?: "[]")
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                screens += Screen(o.getInt("face").coerceIn(0, faces.lastIndex), o.optString("color").ifEmpty { null }, o.optInt("size", 100), o.optString("wall"))
+                screens += Screen(o.getInt("face").coerceIn(0, faces.lastIndex), o.optString("color").ifEmpty { null }, o.optInt("size", 100), o.optString("wall"), o.optString("custom").ifEmpty { null })
             }
         } catch (e: JSONException) {
             screens.clear()
@@ -191,7 +195,7 @@ class LockScreensActivity : Activity() {
     private fun store() {
         val a = JSONArray()
         // "home" mirrors "wall": both sides of a screen share one picture (old builds read it)
-        screens.forEach { a.put(JSONObject().put("face", it.face).put("color", it.color ?: "").put("size", it.size).put("wall", it.wall).put("home", it.wall)) }
+        screens.forEach { a.put(JSONObject().put("face", it.face).put("color", it.color ?: "").put("size", it.size).put("wall", it.wall).put("home", it.wall).put("custom", it.custom ?: "")) }
         LockPrefs.putString(this, "editor_screens", a.toString())
         LockPrefs.putInt(this, "editor_active", active)
     }
@@ -199,7 +203,7 @@ class LockScreensActivity : Activity() {
     private fun use(i: Int) {
         active = i
         val s = screens[i]
-        writeScreen(this, faces[s.face], s.face, s.color, s.size)
+        writeScreen(this, faces[s.face], s.face, s.color, s.size, s.custom)
         LockPrefs.putString(this, "editor_wall", s.wall)
         WallApply.to(this, s.wall)
         store()
@@ -264,7 +268,8 @@ class LockScreensActivity : Activity() {
         val s = card.screen
         val dm = resources.displayMetrics
         val stageH = (dm.heightPixels * 0.55f).toInt()
-        val clock = ClockFaceView(this, styled(faces[s.face], s.color, s.size))
+        val clock = ClockFaceView(this, com.thunder.styles.edit.CustomScreen.face(s.custom) ?: styled(faces[s.face], s.color, s.size))
+        clock.data = cardData
         clock.setLargeProgress(1f)
         val fit = LockscreenActivity.FitFace(this, stageH).apply {
             addView(clock)
@@ -382,7 +387,7 @@ class LockScreensActivity : Activity() {
         added = isNew
         val s = screens[i]
         // the editor works on the live settings, so load this screen into them
-        writeScreen(this, faces[s.face], s.face, s.color, s.size)
+        writeScreen(this, faces[s.face], s.face, s.color, s.size, s.custom)
         LockPrefs.putString(this, "editor_wall", s.wall)
         motion?.cancel()
         place(i.toFloat())

@@ -27,7 +27,20 @@ import android.widget.TextView
 import com.thunder.lock.data.source.ClockFaces
 import com.thunder.lock.data.source.PrefKeys
 import com.thunder.lock.domain.model.ClockFace
+import com.thunder.lock.domain.editor.ItemGroups
+import com.thunder.lock.domain.model.EditScope
+import com.thunder.lock.domain.model.FaceData
+import com.thunder.lock.domain.model.ItemBounds
 import com.thunder.lock.engine.ClockFaceView
+import com.thunder.styles.edit.CustomScreen
+import com.thunder.styles.edit.EditOverlay
+import com.thunder.styles.edit.EditPanel
+import com.thunder.styles.edit.EditSession
+import com.thunder.styles.edit.EditorData
+import com.thunder.styles.edit.ElementCatalog
+import com.thunder.styles.edit.ElementPicker
+import com.thunder.styles.feed.FontStore
+import com.thunder.styles.feed.ImageStore
 import kotlin.math.abs
 
 /**
@@ -80,6 +93,102 @@ class LockEditorActivity : Activity() {
     private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val flushRun = Runnable { flush() }
 
+    // ---- element editing (the "Edit" tab) ----
+    private lateinit var session: EditSession
+    private lateinit var editPanel: EditPanel
+    private lateinit var overlay: EditOverlay
+    private lateinit var faceData: FaceData
+    private var selectedKey: String? = null
+    private var baseOf: Triple<Int, String?, Int>? = null
+    private var groupMode = false
+    private val groupKeys = ArrayList<String>()
+    private var dragKey: String? = null
+    private var dragStart: EditSession.Snap? = null
+    private var dragFace: ClockFace? = null
+    private var dragLast: ClockFace? = null
+    private var dragBounds: ItemBounds? = null
+    private var dragOthers: List<ItemBounds> = emptyList()
+    private var dragX = 0f
+    private var dragY = 0f
+    private var dragMoved = false
+
+    private val scope: EditScope
+        get() = when (mode) {
+            1 -> EditScope.SMALL
+            2 -> EditScope.AOD
+            else -> EditScope.LARGE
+        }
+
+    private val host = object : EditPanel.Host {
+        override val session: EditSession get() = this@LockEditorActivity.session
+        override val scope: EditScope get() = this@LockEditorActivity.scope
+        override val selected: String? get() = selectedKey
+        override val grouping: Boolean get() = groupMode
+        override val groupCount: Int get() = groupKeys.size
+        override fun edited() = afterEdit()
+        override fun preview(face: ClockFace) {
+            clock(1).editFace(face)
+            syncOverlay()
+        }
+        override fun add() = showAdd()
+        override fun pickFont() {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_FONT)
+        }
+        override fun weatherSettings() = startActivity(Intent(this@LockEditorActivity, WeatherSettingsActivity::class.java))
+        override fun toggleGrouping() {
+            groupMode = !groupMode
+            groupKeys.clear()
+            if (groupMode) selectedKey = null
+            afterEdit()
+        }
+        override fun doGroup() {
+            val key = session.group(groupKeys.toList())
+            groupMode = false
+            groupKeys.clear()
+            if (key == null) toast("Pick two or more elements") else selectedKey = key
+            afterEdit()
+        }
+        override fun doUngroup() {
+            val key = selectedKey ?: return
+            if (session.ungroup(key)) selectedKey = null else toast("Not a group")
+            afterEdit()
+        }
+        override fun doRemove() {
+            val key = selectedKey ?: return
+            if (!session.remove(key)) {
+                toast("The last element stays")
+                return
+            }
+            selectedKey = null
+            afterEdit()
+        }
+        override fun order(steps: Int) {
+            val key = selectedKey ?: return
+            session.order(key, steps)
+            afterEdit()
+        }
+        override fun undo() {
+            if (session.undo()) afterEdit()
+        }
+        override fun redo() {
+            if (session.redo()) afterEdit()
+        }
+        override fun reset() {
+            android.app.AlertDialog.Builder(this@LockEditorActivity)
+                .setTitle("Reset this face?")
+                .setMessage("All your changes to this face are removed.")
+                .setPositiveButton("Reset") { _, _ ->
+                    session.reset(styled(faces[index], color, size))
+                    selectedKey = null
+                    groupMode = false
+                    groupKeys.clear()
+                    afterEdit()
+                }
+                .setNegativeButton("Keep", null)
+                .show()
+        }
+    }
+
     private val colors = listOf(null, "#FFFFFF", "#BFE3FF", "#C7B8FF", "#FFD27A", "#A8F0C6", "#FF9EB5", "#FF7A59", "#111318")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,10 +197,17 @@ class LockEditorActivity : Activity() {
         faces = ClockFaces.presets(this)
         if (faces.isEmpty()) return finish()
         index = (LockPrefs.int(this, PrefKeys.FACE_STYLE, ClockFaces.STYLE_BASE) - ClockFaces.STYLE_BASE).coerceIn(0, faces.lastIndex)
+        faceData = EditorData.build(this)
         color = savedInstanceState?.getString(KEY_COLOR) ?: LockPrefs.string(this, KEY_COLOR)
         size = if (savedInstanceState?.containsKey(KEY_SIZE) == true) savedInstanceState.getInt(KEY_SIZE) else LockPrefs.int(this, KEY_SIZE, 100)
         index = if (savedInstanceState?.containsKey(KEY_INDEX) == true) savedInstanceState.getInt(KEY_INDEX) else index
         wall = savedInstanceState?.getString("wall") ?: LockPrefs.string(this, "editor_wall") ?: ""
+        session = EditSession(styled(faces[index], color, size))
+        // a screen that was edited before opens with its edits (and can keep adding / removing)
+        val custom = savedInstanceState?.getString("custom") ?: LockPrefs.string(this, "editor_custom")
+        val savedFace = CustomScreen.face(custom)
+        val savedParts = CustomScreen.parts(custom)
+        if (savedFace != null && savedParts != null) session.restore(savedFace, savedParts)
         // drawn over the screens page (translucent window), so there is no black frame between them
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, android.R.anim.fade_out)
@@ -132,11 +248,13 @@ class LockEditorActivity : Activity() {
         }
         repeat(3) { i ->
             val page = FrameLayout(this)
-            val clock = ClockFaceView(this, edited(Math.floorMod(index + i - 1, faces.size)))
+            val clock = ClockFaceView(this, edited(Math.floorMod(index + i - 1, faces.size))).apply { data = faceData }
             page.addView(LockscreenActivity.FitFace(this, stageH).apply { addView(clock) }, FrameLayout.LayoutParams(MATCH, stageH))
             pages += page
             stage.addView(page, FrameLayout.LayoutParams(MATCH, stageH))
         }
+        overlay = EditOverlay(this).apply { visibility = View.GONE }
+        stage.addView(overlay, FrameLayout.LayoutParams(MATCH, stageH))
         stage.setOnTouchListener(Swipe())
         stageView = stage
         root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -163,9 +281,11 @@ class LockEditorActivity : Activity() {
                 contentDescription = faces[i].name
                 setOnClickListener {
                     if (index != i) {
-                        index = i
-                        apply()
-                        pop()
+                        guardStyle {
+                            index = i
+                            apply()
+                            pop()
+                        }
                     }
                 }
             }
@@ -184,6 +304,7 @@ class LockEditorActivity : Activity() {
                 contentDescription = c ?: "Original colours"
                 setOnClickListener {
                     color = c
+                    if (session.dirty) recolorAll(c)
                     apply()
                 }
                 pressScale()
@@ -223,6 +344,7 @@ class LockEditorActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar) {
                     clock(1).scaleX = 1f
                     clock(1).scaleY = 1f
+                    if (session.dirty) rescaleAll(size / from.toFloat())
                     apply()
                 }
             })
@@ -232,10 +354,18 @@ class LockEditorActivity : Activity() {
             panels += it
             sheet.addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12); bottomMargin = dp(10) })
         }
-        tabRow = segments(listOf("Style", "Colour", "Size", "Wall"), panelTabs) {
+        editPanel = EditPanel(this, host, colors.filterNotNull())
+        panels += editPanel.view
+        sheet.addView(editPanel.view, LinearLayout.LayoutParams(MATCH, dp(228)).apply { topMargin = dp(12); bottomMargin = dp(10) })
+        tabRow = segments(listOf("Style", "Colour", "Size", "Wall", "Edit"), panelTabs) {
             panel = it
+            if (panel != PANEL_EDIT && groupMode) {
+                groupMode = false
+                groupKeys.clear()
+            }
             android.transition.TransitionManager.beginDelayedTransition(dock, soft())
             paintTabs()
+            if (panel == PANEL_EDIT) apply() else syncOverlay()
         }
         sheet.addView(tabRow)
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })
@@ -300,6 +430,7 @@ class LockEditorActivity : Activity() {
         out.putString("wall", wall)
         out.putString(KEY_COLOR, color)
         out.putInt(KEY_SIZE, size)
+        if (::session.isInitialized && session.dirty) out.putString("custom", CustomScreen.encode(session))
     }
 
     override fun onDestroy() {
@@ -462,7 +593,39 @@ class LockEditorActivity : Activity() {
     @Deprecated("Activity result without AndroidX")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data
-        if (requestCode != 2 || resultCode != RESULT_OK || uri == null) return
+        if (resultCode != RESULT_OK || uri == null) return
+        if (requestCode == REQ_IMAGE) {
+            val app = applicationContext
+            io.execute {
+                val image = ImageStore(app).import(uri.toString())
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    val (boxes, maxY) = occupied()
+                    added(image?.let { session.addImage(it, boxes, maxY) })
+                }
+            }
+            return
+        }
+        if (requestCode == REQ_FONT) {
+            val app = applicationContext
+            io.execute {
+                val font = FontStore(app).import(uri.toString())
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    if (font == null) {
+                        toast("That is not a font file")
+                        return@runOnUiThread
+                    }
+                    editPanel.buildFonts()
+                    selectedKey?.let { key ->
+                        session.commit(session.withFont(key, font.family))
+                        afterEdit()
+                    }
+                }
+            }
+            return
+        }
+        if (requestCode != 2) return
         io.execute {
             val out = java.io.File(filesDir, "screens/${System.currentTimeMillis()}.img")
             out.parentFile?.mkdirs()
@@ -480,12 +643,15 @@ class LockEditorActivity : Activity() {
         }
     }
 
-    private fun edited(at: Int = index): ClockFace = styled(faces[at], color, size)
+    private fun edited(at: Int = index): ClockFace =
+        if (session.dirty && at == index) session.face else styled(faces[at], color, size)
 
     private fun clock(page: Int) = (pages[page].getChildAt(0) as android.view.ViewGroup).getChildAt(0) as ClockFaceView
 
     private fun load(page: Int) {
-        clock(page).face = edited(Math.floorMod(index + page - 1, faces.size))
+        val next = edited(Math.floorMod(index + page - 1, faces.size))
+        // while editing, changes land at once (no morph between the old and the new face)
+        if (page == 1 && (panel == PANEL_EDIT || session.dirty)) clock(page).editFace(next) else clock(page).face = next
         clock(page).setLargeProgress(large)
         clock(page).setAodProgress(aod)
         pages[page].getChildAt(0).requestLayout()
@@ -499,6 +665,12 @@ class LockEditorActivity : Activity() {
 
     /** The visible face is rebuilt now; its neighbours wait until the motion has stopped. */
     private fun apply(rebuild: Boolean = true) {
+        // an untouched face follows style / colour / size; its undo history is only dropped when one of those changed
+        val base = Triple(index, color, size)
+        if (!session.dirty && base != baseOf) {
+            session.reset(styled(faces[index], color, size))
+            baseOf = base
+        }
         if (rebuild) {
             load(1)
             listOf(0, 2).forEach { pages[it].tag = true }
@@ -517,6 +689,217 @@ class LockEditorActivity : Activity() {
                 setStroke(dp(if (on) 3 else 1), if (on) Color.WHITE else 0x55FFFFFF)
             }
         }
+        if (::editPanel.isInitialized) {
+            editPanel.refresh()
+            syncOverlay()
+        }
+    }
+
+    // ---- editing ---------------------------------------------------------------------------------------------
+
+    private fun toast(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+
+    /** Something was committed to the session (or undone): redraw the face and the controls. */
+    private fun afterEdit() {
+        selectedKey = selectedKey?.takeIf { session.ids(it).isNotEmpty() }
+        groupKeys.retainAll { session.ids(it).isNotEmpty() }
+        apply()
+    }
+
+    /** Changing the style throws the custom edits away, so ask first. */
+    private fun guardStyle(go: () -> Unit) {
+        if (!session.dirty) {
+            go()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Change the style?")
+            .setMessage("Your edits to this face are removed.")
+            .setPositiveButton("Change") { _, _ ->
+                session.reset(styled(faces[index], color, size))
+                selectedKey = null
+                groupMode = false
+                groupKeys.clear()
+                go()
+            }
+            .setNegativeButton("Keep", null)
+            .show()
+    }
+
+    /** Colour of every element (Colour tab on a face that has custom edits). */
+    private fun recolorAll(c: String?) {
+        if (c == null) {
+            toast("Undo or Reset brings the original colours back")
+            return
+        }
+        val ids = session.face.layers.map { it.id }
+        var f = session.face
+        EditScope.entries.forEach { sc -> f = com.thunder.lock.domain.editor.FaceEditor.writeColor(f, ids, sc, c) }
+        session.commit(f)
+    }
+
+    /** Size slider on a face that has custom edits: everything scales together. */
+    private fun rescaleAll(factor: Float) {
+        if (factor == 1f) return
+        val edit = com.thunder.lock.domain.editor.FaceEditor
+        var f = edit.scaleGroup(session.face, { true }, true, factor)
+        f = edit.scaleGroup(f, { true }, false, factor)
+        session.commit(f)
+    }
+
+    /** Selection frame, after the clock has laid out. */
+    private fun syncOverlay() {
+        if (!::overlay.isInitialized) return
+        val clk = clock(1)
+        val showing = panel == PANEL_EDIT && !onHome
+        overlay.visibility = if (showing) View.VISIBLE else View.GONE
+        if (!showing) return
+        overlay.clock = clk
+        clk.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                clk.viewTreeObserver.removeOnPreDrawListener(this)
+                val rects = clk.layerRects()
+                overlay.selected = listOfNotNull(selectedKey?.let { unionOf(rects, it) })
+                overlay.marked = groupKeys.mapNotNull { unionOf(rects, it) }
+                overlay.guideX = null
+                overlay.guideY = null
+                return true
+            }
+        })
+        clk.invalidate()
+    }
+
+    private fun unionOf(rects: Map<String, android.graphics.RectF>, key: String): android.graphics.RectF? {
+        val out = android.graphics.RectF()
+        var any = false
+        for ((id, r) in rects) {
+            if (!ItemGroups.belongs(key, id)) continue
+            if (any) out.union(r) else out.set(r)
+            any = true
+        }
+        return if (any) out else null
+    }
+
+    /** Finger on the face while the Edit tab is open: select, drag (snaps to the other elements), tap empty space to deselect. */
+    private fun editTouch(e: MotionEvent): Boolean {
+        val clk = clock(1)
+        val w = clk.width.toFloat()
+        if (w <= 0f) return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val at = IntArray(2)
+                clk.getLocationOnScreen(at)
+                val rects = clk.layerRects()
+                val hit = session.keyAt(rects, e.rawX - at[0], e.rawY - at[1], dp(10).toFloat())
+                dragMoved = false
+                dragLast = null
+                dragKey = null
+                if (groupMode) {
+                    if (hit != null) {
+                        if (!groupKeys.remove(hit)) groupKeys += hit
+                        editPanel.refresh()
+                        syncOverlay()
+                    }
+                    return true
+                }
+                selectedKey = hit
+                if (hit != null) {
+                    dragKey = hit
+                    dragStart = session.snap()
+                    dragFace = session.face
+                    dragBounds = session.bounds(rects, hit, w)
+                    dragOthers = session.otherBounds(rects, hit, w)
+                    dragX = e.rawX
+                    dragY = e.rawY
+                }
+                editPanel.refresh()
+                syncOverlay()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val key = dragKey ?: return true
+                val b = dragBounds ?: return true
+                val from = dragFace ?: return true
+                if (!dragMoved && Math.hypot((e.rawX - dragX).toDouble(), (e.rawY - dragY).toDouble()) < dp(6)) return true
+                if (!dragMoved) {
+                    dragMoved = true
+                    stageView.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                val dx = (e.rawX - dragX) / w
+                val dy = (e.rawY - dragY) / w
+                val snap = session.snapMove(b, dx, dy, dragOthers)
+                val fdx = dx + snap.dx
+                val fdy = dy + snap.dy
+                val next = session.moved(from, key, mode != 1, fdx, fdy)
+                dragLast = next
+                clk.editFace(next)
+                overlay.guideX = snap.guideX
+                overlay.guideY = snap.guideY
+                overlay.selected = listOf(
+                    android.graphics.RectF((b.left + fdx) * w, (b.top + fdy) * w, (b.right + fdx) * w, (b.bottom + fdy) * w)
+                )
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val next = dragLast
+                val before = dragStart
+                if (dragMoved && next != null && before != null && e.actionMasked == MotionEvent.ACTION_UP) {
+                    session.commit(before, next)
+                } else if (dragMoved) {
+                    clk.editFace(session.face)
+                }
+                dragKey = null
+                dragLast = null
+                overlay.guideX = null
+                overlay.guideY = null
+                editPanel.refresh()
+                syncOverlay()
+            }
+        }
+        return true
+    }
+
+    private fun occupied(): Pair<List<ItemBounds>, Float> {
+        val clk = clock(1)
+        val w = clk.width.toFloat().coerceAtLeast(1f)
+        val rects = clk.layerRects()
+        val boxes = session.face.layers.map { session.keyOfLayer(it.id) }.distinct().mapNotNull { session.bounds(rects, it, w) }
+        return boxes to (clk.height / w).coerceAtLeast(0.8f)
+    }
+
+    private fun showAdd() {
+        ElementPicker.show(this) { entry ->
+            when (entry.special) {
+                ElementCatalog.Special.TEXT -> askText()
+                ElementCatalog.Special.IMAGE ->
+                    startActivityForResult(Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"), REQ_IMAGE)
+                null -> {
+                    val (boxes, maxY) = occupied()
+                    val key = entry.kind?.let { session.add(it, "Text", boxes, maxY) }
+                    added(key)
+                }
+            }
+        }
+    }
+
+    private fun askText() {
+        val input = android.widget.EditText(this).apply { hint = "Your text" }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Text")
+            .setView(input, dp(20), dp(8), dp(20), 0)
+            .setPositiveButton("Add") { _, _ ->
+                val (boxes, maxY) = occupied()
+                added(session.addText(input.text.toString().ifBlank { "Text" }, boxes, maxY))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun added(key: String?) {
+        if (key == null) {
+            toast("Not available yet")
+            return
+        }
+        selectedKey = key
+        afterEdit()
     }
 
     /** A small spring when a new face is picked from the strip. */
@@ -545,6 +928,7 @@ class LockEditorActivity : Activity() {
     private fun show(to: Int) {
         mode = to
         paintTabs()
+        if (::editPanel.isInitialized) editPanel.refresh()
         morph?.cancel()
         val l0 = large
         val a0 = aod
@@ -563,6 +947,8 @@ class LockEditorActivity : Activity() {
             }
             start()
         }
+        overlay.selected = emptyList()
+        stageView.postDelayed({ if (!isDestroyed) syncOverlay() }, 600)
         // the neighbours are off screen: give them the end state directly
         listOf(0, 2).forEach {
             clock(it).setLargeProgress(l1)
@@ -592,6 +978,7 @@ class LockEditorActivity : Activity() {
         scrim.animate().alpha(if (on) 0f else aod).setDuration(300).start()
         mark()
         paintTabs()
+        syncOverlay()
     }
 
     private fun paintTabs() {
@@ -609,6 +996,7 @@ class LockEditorActivity : Activity() {
         seek.isEnabled = mode == 0
         seek.alpha = if (mode == 0) 1f else 0.35f
         barsFor(dark)
+        if (::editPanel.isInitialized) editPanel.restyle(ink, dark)
         if (panel == 0) strip.post { fill() }
     }
 
@@ -630,6 +1018,7 @@ class LockEditorActivity : Activity() {
         private var tracker: VelocityTracker? = null
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
+            if (panel == PANEL_EDIT && !onHome) return editTouch(e)
             if (onHome) return true
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -655,7 +1044,12 @@ class LockEditorActivity : Activity() {
                     tracker?.recycle()
                     tracker = null
                     val dx = e.rawX - downX
-                    val by = if (abs(dx) > v.width / 3 || abs(vx) > dp(600)) (if (dx < 0) 1 else -1) else 0
+                    var by = if (abs(dx) > v.width / 3 || abs(vx) > dp(600)) (if (dx < 0) 1 else -1) else 0
+                    if (by != 0 && session.dirty) {
+                        // the face has custom edits: they stay until Reset or Undo
+                        toast("This face has your edits. Reset it first to change the style")
+                        by = 0
+                    }
                     if (by != 0) {
                         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         turn(by, dx)
@@ -707,7 +1101,7 @@ class LockEditorActivity : Activity() {
     }
 
     private fun save() {
-        writeScreen(this, faces[index], index, color, size)
+        writeScreen(this, faces[index], index, color, size, if (session.dirty) CustomScreen.encode(session) else null)
         LockPrefs.putString(this, "editor_wall", wall)
         setResult(RESULT_OK)
         finish()
@@ -732,6 +1126,9 @@ class LockEditorActivity : Activity() {
         const val KEY_COLOR = "editor_color"
         const val KEY_SIZE = "editor_size"
         const val KEY_INDEX = "editor_index"
+        const val PANEL_EDIT = 4
+        const val REQ_IMAGE = 3
+        const val REQ_FONT = 4
         const val MATCH = -1
         const val WRAP = -2
     }

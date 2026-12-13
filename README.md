@@ -176,7 +176,7 @@ How it reaches the lock screen (engine = `ThunderLockEngine` dex in framework.ja
   swipes, haptic ticks, card <-> editor hand-over without a blink (`Handover`).
 - Pictures no screen uses any more (cancelled picks, deleted screens) are removed from `files/screens/` (`Pics.prune`).
 
-Not built yet: face editor, weather / widgets / media pages, depth effect.
+Edit tab (element editor) and Weather settings: see below. Not built yet: app-widget picker, depth effect.
 
 ## Lock screen data feed (weather, calendar, steps) — `com.thunder.styles.feed`
 The clock engine reads `weather_json`, `calendar_json` and `steps_today` from the mirror (`LockPrefs`). The app now writes them,
@@ -202,3 +202,28 @@ Permissions: `INTERNET`, `ACCESS_COARSE_LOCATION`, `READ_CALENDAR`, `ACTIVITY_RE
 Screens (`LockScreensActivity`) replace it.
 
 > Not compiled here (no Kotlin toolchain in the sandbox): first CI run will show any errors.
+
+
+## Editor: the Edit tab (`com.thunder.styles.edit`, Views only)
+The lock editor has a fifth tab, **Edit**, next to Style / Colour / Size / Wall. Everything goes through the engine's composition
+system (`FaceComposer`, `Composition`), the same as XMorphClock:
+
+- **Select / move:** tap an element on the face (the engine's `layerRects()` is the hit test), drag it; it snaps to the other elements and the
+  edges / centre (`ItemSnapper`, pink guides). Tap empty space to deselect. Large / Small / Always-on tabs choose which state is edited.
+- **Add:** `+ Add` opens every element kind (clock parts, text, icon, image, card, weather, battery, steps, media, lyrics, calendar, Bluetooth...).
+  `ElementFactory` -> `CustomFaces.element` -> `Composition.add`; `ItemPlacer` puts it in a free spot. Image uses the photo picker (`ImageStore`).
+- **Selected element:** colour, effect (solid / blend / glass / overlap), align, scale, rotation, opacity, weight, font (bundled + imported `FontStore`), edit text,
+  front / back (`Composition.move`), delete, group / ungroup (`ItemGrouping`).
+- **Undo / Redo / Reset** (`EditSession`, 60 steps). **Weather** chip opens the weather settings.
+- While a face has custom edits the style is locked (swipe / strip ask first), Colour / Size tabs apply to the whole face.
+- **Saved in the screen:** `Screen.custom` (`editor_screens[i].custom`) holds the composed face + its parts (`CustomScreen`); `writeScreen(..., custom)`
+  writes the composed face to `face_json` (that is what the lock screen draws) and keeps the parts in `editor_custom` so the editor re-opens it.
+  A screen with no edits behaves exactly as before.
+- Preview data (`EditorData`): the real weather / calendar / steps from the feed, sample values for the rest (media, battery, Bluetooth...).
+- Not included: app-widget picker (needs the system widget host), gauge source / tile / Bluetooth slot pickers, depth effect.
+
+## Weather settings (`WeatherSettingsActivity`)
+Home card **Weather** (also the Weather chip in the editor): service (Open-Meteo / OpenWeatherMap + key), units, location (this phone or a searched city),
+update interval (1 / 3 / 6 / 12 h), permission buttons (location, calendar, steps), status and **Refresh now**. Saved at once through `WeatherFeed.save`.
+
+> Not compiled here (no Android SDK in the sandbox). Syntax was checked with the Kotlin compiler only; the first CI run shows real errors.
