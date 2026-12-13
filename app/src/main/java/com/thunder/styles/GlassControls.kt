@@ -35,6 +35,7 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lens = 0f
+    private val glassLens = Lens()
     private var anim: ValueAnimator? = null
 
     init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false }
@@ -59,15 +60,24 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
         val r = width - paddingRight.toFloat()
         val y = height / 2f
         val x = l + (r - l) * (progress - min) / (max - min).coerceAtLeast(1)
-        p.style = Paint.Style.FILL
-        p.color = 0x40808890
-        canvas.drawRoundRect(l, y - 3 * d, r, y + 3 * d, 3 * d, 3 * d, p)
-        p.color = 0xFF0A84FF.toInt()
-        canvas.drawRoundRect(l, y - 3 * d, x, y + 3 * d, 3 * d, 3 * d, p)
+        val track = { c: Canvas ->
+            p.style = Paint.Style.FILL
+            p.color = 0x40808890
+            c.drawRoundRect(l, y - 3 * d, r, y + 3 * d, 3 * d, 3 * d, p)
+            p.color = 0xFF0A84FF.toInt()
+            c.drawRoundRect(l, y - 3 * d, x, y + 3 * d, 3 * d, 3 * d, p)
+            Unit
+        }
         val hw = (20 + 6 * lens) * d
         val hh = (12 + 5 * lens) * d
         val alpha = (255 * (1 - 0.85f * lens)).toInt().coerceIn(0, 255)
-        canvas.glass(RectF(x - hw, y - hh, x + hw, y + hh), p, Color.argb(alpha, 255, 255, 255), d)
+        val knob = RectF(x - hw, y - hh, x + hw, y + hh)
+        canvas.save()
+        if (lens > 0f) glassLens.cut(canvas, knob)
+        track(canvas)
+        canvas.restore()
+        if (lens > 0f) glassLens.draw(canvas, knob, track)
+        canvas.glass(knob, p, Color.argb(alpha, 255, 255, 255), d)
     }
 }
 
@@ -81,7 +91,7 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
     private var downX = 0f
     private var anim: ValueAnimator? = null
 
-    init { setWillNotDraw(false) }
+    init { setWillNotDraw(false); clipChildren = false }
 
     fun select(i: Int) {
         if (i == target) return
@@ -106,13 +116,28 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
         }
     }
 
+    private val glassLens = Lens()
+
     override fun dispatchDraw(canvas: Canvas) {
-        if (childCount > 0) {
-            val w = width.toFloat() / childCount
-            val grow = stretch * w * 0.6f
-            canvas.glass(RectF(pos * w + 3 * d - grow, 2 * d, (pos + 1) * w - 3 * d + grow, height - 2 * d), p, 0x664C9BFF, d)
-        }
+        if (childCount == 0) return super.dispatchDraw(canvas)
+        val w = width.toFloat() / childCount
+        val grow = stretch * w * 0.6f
+        val lift = stretch * 8 * d
+        val pill = RectF(pos * w + 3 * d - grow, 3 * d - lift, (pos + 1) * w - 3 * d + grow, height - 3 * d + lift)
+        canvas.glass(RectF(0f, 0f, width.toFloat(), height.toFloat()), p, 0x2E808890, d)
+        canvas.save()
+        glassLens.cut(canvas, pill)
         super.dispatchDraw(canvas)
+        canvas.restore()
+        glassLens.draw(canvas, pill) { c ->
+            c.drawColor(0x550A84FF)
+            for (i in 0 until childCount) {
+                val t = getChildAt(i) as android.widget.TextView
+                val text = Paint(t.paint).apply { color = t.currentTextColor; textAlign = Paint.Align.CENTER }
+                c.drawText(t.text.toString(), t.left + t.width / 2f, t.top + t.height / 2f - (text.ascent() + text.descent()) / 2, text)
+            }
+        }
+        canvas.glass(pill, p, 0, d)
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {

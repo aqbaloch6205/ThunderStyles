@@ -73,7 +73,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private val dots = row()
     private val looks = row()
     private val fonts = row()
-    private val hint = label("Tap an element on the screen to edit it. Drag it to move; it snaps to the others.", 12f)
+    private val hint = label("Tap the clock to change it. Drag to move, pull the corner to resize.", 14f)
 
     private lateinit var undoChip: TextView
     private lateinit var redoChip: TextView
@@ -89,6 +89,8 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private lateinit var opacity: SeekBar
     private lateinit var rotation: SeekBar
     private val geometry = ArrayList<Triple<SeekBar, TextView, StyleKey>>()
+    private val advanced = ArrayList<View>()
+    private var more = false
     private var lastKey: String? = null
     private val scaleText = label("", 12f)
     private val weightText = label("", 12f)
@@ -114,12 +116,12 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         column.addView(hint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) })
 
         actions.first.apply {
-            addView(chip("Front") { s.order(1) })
-            addView(chip("Back") { s.order(-1) })
+            addView(chip("Bring forward") { s.order(1) })
+            addView(chip("Send back") { s.order(-1) })
             ungroupChip = chip("Ungroup") { s.doUngroup() }.also { addView(it) }
             addView(chip("Delete") { s.doRemove() })
         }
-        selectionBlock.addView(actions.second)
+        selectionBlock.addView(actions.second, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
 
         // colour
         colors.forEach { c ->
@@ -144,10 +146,10 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             alignChips += a to c
             looks.first.addView(c)
         }
-        selectionBlock.addView(section("Look"))
+        selectionBlock.addView(section("Style"))
         selectionBlock.addView(looks.second)
 
-        scale = slider("Scale", scaleText, 40, 250, 100) { base, v -> host.session.scaled(base, key(), large, v / 100f) }.also { selectionBlock.addView(it.first) }.second
+        scale = slider("Size", scaleText, 40, 250, 100) { base, v -> host.session.scaled(base, key(), large, v / 100f) }.also { selectionBlock.addView(it.first) }.second
         rotation = slider("Rotation", rotationText, -180, 180, 0) { base, v -> host.session.write(base, key(), host.scope, StyleKey.ROTATION, v.toFloat()) }.also { selectionBlock.addView(it.first) }.second
         opacity = slider("Opacity", opacityText, 0, 100, 100) { base, v -> host.session.write(base, key(), host.scope, StyleKey.OPACITY, v / 100f) }.also { selectionBlock.addView(it.first) }.second
 
@@ -156,6 +158,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             val text = label("", 12f)
             val made = slider(title, text, min, max, start) { base, v -> host.session.write(base, key(), host.scope, style, value(v)) }
             into.addView(made.first)
+            advanced += made.first
             geometry += Triple(made.second, text, style)
         }
         geo(selectionBlock, "Stretch width %", StyleKey.STRETCH_X, 50, 200, 100) { it / 100f }
@@ -173,8 +176,10 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
                 host.edited()
             })
         }
-        selectionBlock.addView(section("Position"))
+        val position = section("Position")
+        selectionBlock.addView(position)
         selectionBlock.addView(nudge.second)
+        advanced += listOf(position, nudge.second)
 
         // text only
         textChip = chip("Edit text") { editText() }
@@ -184,6 +189,17 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         textBlock.addView(fonts.second)
         selectionBlock.addView(textBlock)
         column.addView(selectionBlock)
+        listOf(rotation, opacity, weight).forEach { advanced += it.parent as View }
+        advanced += groupChip
+        advanced.forEach { it.visibility = View.GONE }
+        lateinit var toggle: TextView
+        toggle = chip("More options") {
+            android.transition.TransitionManager.beginDelayedTransition(column)
+            more = !more
+            advanced.forEach { it.visibility = if (more) View.VISIBLE else View.GONE }
+            toggle.text = if (more) "Fewer options" else "More options"
+        }
+        column.addView(toggle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(14) })
 
         view = ScrollView(ctx).apply {
             isVerticalScrollBarEnabled = false
@@ -208,7 +224,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             host.grouping -> "Pick items"
             else -> "Group"
         }
-        hint.text = if (host.grouping) "Tap the items to group, then tap Group." else "Tap an element on the screen to edit it. Drag it to move; it snaps to the others."
+        hint.text = if (host.grouping) "Tap the items to group, then tap Group." else "Tap the clock to change it. Drag to move, pull the corner to resize."
         hint.visibility = if (key == null || host.grouping) View.VISIBLE else View.GONE
         selectionBlock.visibility = if (key == null || host.grouping) View.GONE else View.VISIBLE
         if (key != null) {
@@ -274,7 +290,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
 
     private fun mark(chip: TextView, on: Boolean) {
         if (on) {
-            chip.background = ctx.rounded(ACCENT, 18)
+            chip.background = ctx.rounded(0xFF30D158.toInt(), 18)
             chip.setTextColor(Color.WHITE)
         }
     }
@@ -354,6 +370,8 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         val inner = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
         val scroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(ctx.dp(24))
             overScrollMode = View.OVER_SCROLL_ALWAYS
             addView(inner)
         }

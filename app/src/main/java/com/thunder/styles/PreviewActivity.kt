@@ -228,7 +228,7 @@ class PreviewActivity : Activity() {
         autoText.addView(autoTitle)
         autoText.addView(autoSub)
         autoBox.addView(autoText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(12) })
-        autoSwitch = OemSwitch(this, dark.accent).apply { onChange = { on -> setAuto(on) } }
+        autoSwitch = OemSwitch(this, 0xFF30D158.toInt()).apply { onChange = { on -> setAuto(on) } }
         autoBox.addView(autoSwitch)
         panel.addView(autoBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT

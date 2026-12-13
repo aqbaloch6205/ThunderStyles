@@ -17,6 +17,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -468,6 +469,9 @@ class LockEditorActivity : Activity() {
         val row = GlassSegments(this)
         titles.forEachIndexed { i, title ->
             val tab = pill(title, 0) { onPick(i) }
+            tab.isSingleLine = true
+            tab.gravity = android.view.Gravity.CENTER
+            tab.setPadding(dp(2), dp(9), dp(2), dp(9))
             into += tab
             row.addView(tab, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
@@ -765,12 +769,33 @@ class LockEditorActivity : Activity() {
     }
 
     /** Selection frame, after the clock has laid out. */
+    /** Shrinks the stage so the whole clock stays above the sheet while editing. */
+    private fun fitStage(sheetY: Float = if (sheetDown) (dock.height - dp(110)).coerceAtLeast(0).toFloat() else 0f) {
+        if (dragKey != null) return
+        var s = 1f
+        if (panel == PANEL_EDIT && !onHome) {
+            val a = IntArray(2)
+            val b = IntArray(2)
+            stageView.getLocationOnScreen(a)
+            dock.getLocationOnScreen(b)
+            val clk = clock(1)
+            val bottom = clk.layerRects().values.maxOfOrNull { it.bottom } ?: return
+            val room = b[1] - dock.translationY + sheetY - a[1] - dp(20)
+            s = (room / (bottom + clk.top)).coerceIn(0.4f, 1f)
+        }
+        (stageView as ViewGroup).clipChildren = false
+        stageView.pivotX = stageView.width / 2f
+        stageView.pivotY = 0f
+        stageView.animate().scaleX(s).scaleY(s).setStartDelay(0).setDuration(420).setInterpolator(Motion.spring)
+            .withEndAction { overlay.invalidate() }.start()
+    }
+
     private fun syncOverlay() {
         if (!::overlay.isInitialized) return
         val clk = clock(1)
         val showing = panel == PANEL_EDIT && !onHome
         overlay.visibility = if (showing) View.VISIBLE else View.GONE
-        if (!showing) return
+        if (!showing) { fitStage(); return }
         overlay.clock = clk
         clk.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -780,6 +805,7 @@ class LockEditorActivity : Activity() {
                 overlay.marked = groupKeys.mapNotNull { unionOf(rects, it) }
                 overlay.guideX = null
                 overlay.guideY = null
+                fitStage()
                 return true
             }
         })
@@ -799,10 +825,14 @@ class LockEditorActivity : Activity() {
 
     /** Finger on the face while the Edit tab is open: select, drag (snaps to the other elements), tap empty space to deselect. */
     private var sheetDown = false
+    private var resizing = 0f
+    private var anchorX = 0f
+    private var anchorY = 0f
 
     /** Slides the sheet away (handle and mode row stay) so the clock can be edited. */
     private fun sheetTo(down: Boolean) {
         val y = if (down) (dock.height - dp(110)).coerceAtLeast(0).toFloat() else 0f
+        fitStage(y)
         dock.animate().translationY(y).setStartDelay(0).setDuration(460).setInterpolator(Motion.spring).start()
     }
 
@@ -816,7 +846,14 @@ class LockEditorActivity : Activity() {
                 val at = IntArray(2)
                 clk.getLocationOnScreen(at)
                 val rects = clk.layerRects()
-                val hit = session.keyAt(rects, e.rawX - at[0], e.rawY - at[1], dp(10).toFloat())
+                val s = stageView.scaleX
+                val handle = overlay.handleAt(e.rawX, e.rawY)
+                resizing = 0f
+                if (handle == 2 && selectedKey != null) {
+                    host.doRemove()
+                    return true
+                }
+                val hit = if (handle == 1) selectedKey else session.keyAt(rects, (e.rawX - at[0]) / s, (e.rawY - at[1]) / s, dp(10).toFloat())
                 dragMoved = false
                 dragLast = null
                 dragKey = null
@@ -837,6 +874,14 @@ class LockEditorActivity : Activity() {
                     dragOthers = session.otherBounds(rects, hit, w)
                     dragX = e.rawX
                     dragY = e.rawY
+                    val box = overlay.box
+                    if (handle == 1 && box != null) {
+                        val o = IntArray(2)
+                        overlay.getLocationOnScreen(o)
+                        anchorX = o[0] + box.left * s
+                        anchorY = o[1] + box.top * s
+                        resizing = Math.hypot((e.rawX - anchorX).toDouble(), (e.rawY - anchorY).toDouble()).toFloat()
+                    }
                 }
                 editPanel.refresh()
                 syncOverlay()
@@ -848,11 +893,18 @@ class LockEditorActivity : Activity() {
                 if (!dragMoved && Math.hypot((e.rawX - dragX).toDouble(), (e.rawY - dragY).toDouble()) < dp(6)) return true
                 if (!dragMoved) {
                     dragMoved = true
-                    sheetTo(true)
                     stageView.parent?.requestDisallowInterceptTouchEvent(true)
                 }
-                val dx = (e.rawX - dragX) / w
-                val dy = (e.rawY - dragY) / w
+                if (resizing > 0f) {
+                    val now = Math.hypot((e.rawX - anchorX).toDouble(), (e.rawY - anchorY).toDouble()).toFloat()
+                    val sized = session.scaled(from, key, mode != 1, (now / resizing).coerceIn(0.4f, 2.5f))
+                    dragLast = sized
+                    clk.editFace(sized)
+                    syncOverlay()
+                    return true
+                }
+                val dx = (e.rawX - dragX) / (w * stageView.scaleX)
+                val dy = (e.rawY - dragY) / (w * stageView.scaleX)
                 val snap = session.snapMove(b, dx, dy, dragOthers)
                 val fdx = dx + snap.dx
                 val fdy = dy + snap.dy
@@ -1021,7 +1073,14 @@ class LockEditorActivity : Activity() {
                 t.setTextColor(if (i == on && glide == null) Color.WHITE else ink)
             }
         }
-        panels.forEachIndexed { i, v -> v.visibility = if (i == panel) View.VISIBLE else View.GONE }
+        panels.forEachIndexed { i, v ->
+            if (i == panel && v.visibility != View.VISIBLE) {
+                v.alpha = 0f
+                v.translationY = dp(24).toFloat()
+                v.animate().alpha(1f).translationY(0f).setDuration(380).setInterpolator(Motion.spring).start()
+            }
+            v.visibility = if (i == panel) View.VISIBLE else View.GONE
+        }
         seek.isEnabled = mode == 0
         seek.alpha = if (mode == 0) 1f else 0.35f
         barsFor(dark)

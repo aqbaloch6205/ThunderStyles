@@ -185,7 +185,7 @@ class LockscreenActivity : Activity() {
             setTextColor(pal.sub)
         })
         row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val sw = OemSwitch(this, pal.accent)
+        val sw = OemSwitch(this, 0xFF30D158.toInt())
         sw.offTrack = offTrack()
         sw.setChecked(LockPrefs.bool(this, key, def), false, false)
         sw.onChange = { on -> LockPrefs.putBool(this, key, on) }
