@@ -423,7 +423,9 @@ class LockEditorActivity : Activity() {
             addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
         })
         // the clock's blur and glass sample the same picture the lock screen shows behind it
-        stageView.viewTreeObserver.addOnPreDrawListener { feedBackdrop(); true }
+        stageView.viewTreeObserver.addOnPreDrawListener { placeLikeLock(); feedBackdrop(); true }
+        // ask the engine for a fresh position
+        sendBroadcast(android.content.Intent("com.thunder.lock.action.REQUEST_HOOK_REPORT").setPackage("com.android.systemui"))
         // this screen's own picture is in place before the first frame (it is already decoded by the screens page)
         showWall(wall, false)
         apply(false)
@@ -598,6 +600,22 @@ class LockEditorActivity : Activity() {
     private val fed = java.util.WeakHashMap<ClockFaceView, android.graphics.Bitmap>()
 
     /** Same as XMorph's editor canvas: hand each clock the wallpaper and where it sits relative to the clock. */
+    private fun placeLikeLock() {
+        val frame = LockFrameReceiver.frame(this, mode != 1) ?: return
+        val screen = windowManager.maximumWindowMetrics.bounds
+        val stageAt = IntArray(2)
+        stageView.getLocationOnScreen(stageAt)
+        for (i in 0..2) {
+            val clk = clock(i)
+            val box = clk.parent as LockscreenActivity.FitFace
+            box.lockWidth = (frame.width * screen.width()).toInt()
+            box.clipChildren = false
+            (box.parent as ViewGroup).clipChildren = false
+            clk.translationX = frame.left * screen.width() - clk.left
+            clk.translationY = frame.top * screen.height() - stageAt[1] - clk.top
+        }
+    }
+
     private fun feedBackdrop() {
         val bitmap = (backdrop.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
         if (backdrop.width == 0) return
@@ -823,7 +841,7 @@ class LockEditorActivity : Activity() {
             val clk = clock(1)
             val bottom = clk.layerRects().values.maxOfOrNull { it.bottom } ?: return
             val room = b[1] - dock.translationY + sheetY - a[1] - dp(20)
-            s = (room / (bottom + clk.top)).coerceIn(0.4f, 1f)
+            s = (room / (bottom + clk.top + clk.translationY)).coerceIn(0.4f, 1f)
         }
         (stageView as ViewGroup).clipChildren = false
         stageView.pivotX = stageView.width / 2f

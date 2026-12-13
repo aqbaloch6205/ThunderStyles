@@ -116,5 +116,13 @@
             android:authorities="com.thunder.styles.lockprefs"
             android:exported="true"
             android:permission="android.permission.STATUS_BAR_SERVICE" />
+        <receiver
+            android:name="com.thunder.styles.LockFrameReceiver"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE">
+            <intent-filter>
+                <action android:name="com.thunder.lock.action.HOOK_REPORT" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
