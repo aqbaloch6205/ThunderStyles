@@ -21,12 +21,9 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import com.thunder.lock.data.mapper.ClockFaceJsonMapper
 import com.thunder.lock.data.source.ClockFaces
 import com.thunder.lock.data.source.PrefKeys
-import com.thunder.lock.domain.editor.FaceEditor
 import com.thunder.lock.domain.model.ClockFace
-import com.thunder.lock.domain.model.EditScope
 import com.thunder.lock.engine.ClockFaceView
 import kotlin.math.abs
 
@@ -46,6 +43,8 @@ class LockEditorActivity : Activity() {
     private val blurs = HashMap<View, Drawable>()
     private val texts = ArrayList<TextView>()
     private lateinit var strip: HorizontalScrollView
+    private lateinit var dock: android.view.ViewGroup
+    private var hidden = false
     private val cells = ArrayList<FrameLayout>()
     private var large = 1f
     private var aod = 0f
@@ -105,6 +104,9 @@ class LockEditorActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         glass += sheet to 30
+        dock = sheet
+        sheet.translationY = dp(360).toFloat()
+        sheet.animate().translationY(0f).setStartDelay(80).setDuration(380).setInterpolator(DecelerateInterpolator(2f)).start()
         sheet.addView(name)
         sheet.addView(segments(listOf("Large", "Small", "Always-on"), tabs) { show(it) })
 
@@ -165,7 +167,7 @@ class LockEditorActivity : Activity() {
             panels += it
             sheet.addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12); bottomMargin = dp(10) })
         }
-        sheet.addView(segments(listOf("Style", "Colour", "Size"), panelTabs) { panel = it; paintTabs() })
+        sheet.addView(segments(listOf("Style", "Colour", "Size"), panelTabs) { panel = it; android.transition.TransitionManager.beginDelayedTransition(dock); paintTabs() })
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })
         scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
         setContentView(FrameLayout(this).apply {
@@ -228,16 +230,7 @@ class LockEditorActivity : Activity() {
         v.background = if (blur != null && windowManager.isCrossWindowBlurEnabled) LayerDrawable(arrayOf(blur, edge)) else edge
     }
 
-    private fun edited(at: Int = index): ClockFace {
-        var face = faces[at]
-        color?.let { c ->
-            val ids = face.layers.map { it.id }
-            face = FaceEditor.writeColor(face, ids, EditScope.LARGE, c)
-            face = FaceEditor.writeColor(face, ids, EditScope.SMALL, c)
-        }
-        if (size != 100) face = FaceEditor.scaleGroup(face, { true }, true, size / 100f)
-        return face
-    }
+    private fun edited(at: Int = index): ClockFace = styled(faces[at], color, size)
 
     private fun clock(page: Int) = (pages[page].getChildAt(0) as android.view.ViewGroup).getChildAt(0) as ClockFaceView
 
@@ -352,6 +345,10 @@ class LockEditorActivity : Activity() {
                     val dx = e.rawX - downX
                     val by = if (abs(dx) > v.width / 3 || abs(vx) > dp(600)) (if (dx < 0) 1 else -1) else 0
                     if (by != 0) turn(by, dx)
+                    else if (abs(dx) < dp(8) && e.actionMasked == MotionEvent.ACTION_UP) {
+                        hidden = !hidden
+                        dock.animate().setStartDelay(0).translationY(if (hidden) dock.height + dp(20).toFloat() else 0f).setDuration(300).start()
+                    }
                     settle()
                 }
             }
@@ -381,12 +378,8 @@ class LockEditorActivity : Activity() {
     }
 
     private fun save() {
-        LockPrefs.putInt(this, PrefKeys.FACE_STYLE, ClockFaces.styleOf(index))
-        LockPrefs.putBool(this, PrefKeys.CLOCK_ENABLED, true)
-        LockPrefs.putInt(this, KEY_SIZE, size)
-        color?.let { LockPrefs.putString(this, KEY_COLOR, it) } ?: LockPrefs.remove(this, KEY_COLOR)
-        if (color == null && size == 100) LockPrefs.remove(this, PrefKeys.FACE_JSON)
-        else LockPrefs.putString(this, PrefKeys.FACE_JSON, ClockFaceJsonMapper.toJson(edited()))
+        writeScreen(this, faces[index], index, color, size)
+        setResult(RESULT_OK)
         finish()
     }
 
