@@ -2,6 +2,11 @@ package com.thunder.styles
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.WallpaperColors
+import android.app.WallpaperManager
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -31,9 +36,17 @@ class LockEditorActivity : Activity() {
     /** previous, current, next: built ahead so a swipe only moves views, never builds them. */
     private val pages = ArrayList<FrameLayout>()
     private lateinit var scrim: View
-    private lateinit var sizeBox: View
     private lateinit var seek: SeekBar
     private val tabs = ArrayList<TextView>()
+    private val panelTabs = ArrayList<TextView>()
+    private val panels = ArrayList<View>()
+    private var panel = 0
+    private var light = false
+    private val glass = ArrayList<Pair<View, Int>>()
+    private val blurs = HashMap<View, Drawable>()
+    private val texts = ArrayList<TextView>()
+    private lateinit var strip: HorizontalScrollView
+    private val cells = ArrayList<FrameLayout>()
     private var large = 1f
     private var aod = 0f
     private var mode = 0
@@ -62,11 +75,13 @@ class LockEditorActivity : Activity() {
             fitsSystemWindows = true
         }
         val bar = FrameLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
-        bar.addView(pill("Cancel", 0x80000000.toInt()) { finish() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
+        val hints = WallpaperManager.getInstance(this).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)?.colorHints ?: 0
+        light = hints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+        val cancel = pill("Cancel", 0) { finish() }
+        glass += cancel to 20
+        texts += cancel
+        bar.addView(cancel, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
         bar.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
-        bar.addView(pill("All styles", 0x80000000.toInt()) {
-            startActivity(android.content.Intent(this, LockscreenActivity::class.java))
-        }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL))
         root.addView(bar)
 
         val stageH = (resources.displayMetrics.heightPixels * 0.55f).toInt()
@@ -83,21 +98,31 @@ class LockEditorActivity : Activity() {
         stage.setOnTouchListener(Swipe())
         root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        name = label(15f).apply { typeface = Typeface.DEFAULT_BOLD; setShadowLayer(8f, 0f, 1f, Color.BLACK); setPadding(0, dp(10), 0, dp(6)) }
-        root.addView(name)
-
+        name = label(15f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(10)) }
+        texts += name
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { setColor(0xFF1C1D24.toInt()); cornerRadius = dp(28).toFloat() }
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        val states = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(12)) }
-        listOf("Large", "Small", "Always-on").forEachIndexed { i, title ->
-            val tab = pill(title, 0) { show(i) }
-            tabs += tab
-            states.addView(tab, LinearLayout.LayoutParams(0, WRAP, 1f))
+        glass += sheet to 30
+        sheet.addView(name)
+        sheet.addView(segments(listOf("Large", "Small", "Always-on"), tabs) { show(it) })
+
+        // styles: only the tiles on screen hold a clock, so 86 faces stay smooth
+        val cellRow = LinearLayout(this)
+        faces.indices.forEach { i ->
+            val cell = FrameLayout(this).apply {
+                contentDescription = faces[i].name
+                setOnClickListener { index = i; apply() }
+            }
+            cells += cell
+            cellRow.addView(cell, LinearLayout.LayoutParams(dp(70), dp(92)).apply { rightMargin = dp(8) })
         }
-        sheet.addView(states)
+        strip = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(cellRow)
+            setOnScrollChangeListener { _, _, _, _, _ -> fill() }
+        }
         val row = LinearLayout(this)
         colors.forEach { c ->
             val dot = View(this).apply {
@@ -108,15 +133,13 @@ class LockEditorActivity : Activity() {
             dots += dot
             row.addView(dot, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
         }
-        sheet.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
-        val sizes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sizeBox = sizes
-        sizes.addView(label(12f).apply { text = "Clock size"; setPadding(0, dp(12), 0, dp(4)) })
-        sizes.addView(SeekBar(this).apply {
-            seek = this
+        val swatches = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+        seek = SeekBar(this).apply {
             min = 70
             max = 130
             progress = size
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            thumbTintList = ColorStateList.valueOf(ACCENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 private var from = 100
                 // while dragging only scale on the GPU; rebuild the face once, on release
@@ -136,8 +159,13 @@ class LockEditorActivity : Activity() {
                     apply()
                 }
             })
-        })
-        sheet.addView(sizes)
+        }
+        // one panel at a time: the sheet is only as tall as what it shows
+        listOf<View>(strip, swatches, seek).forEach {
+            panels += it
+            sheet.addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12); bottomMargin = dp(10) })
+        }
+        sheet.addView(segments(listOf("Style", "Colour", "Size"), panelTabs) { panel = it; paintTabs() })
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })
         scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
         setContentView(FrameLayout(this).apply {
@@ -146,6 +174,8 @@ class LockEditorActivity : Activity() {
         })
         apply()
         paintTabs()
+        window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+        root.post { paintTabs(); strip.scrollTo((index - 1) * dp(78), 0); fill() }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -155,14 +185,47 @@ class LockEditorActivity : Activity() {
         out.putInt(KEY_SIZE, size)
     }
 
-    // a face may have been picked in "All styles"
-    override fun onRestart() {
-        super.onRestart()
-        index = (LockPrefs.int(this, PrefKeys.FACE_STYLE, ClockFaces.STYLE_BASE) - ClockFaces.STYLE_BASE).coerceIn(0, faces.lastIndex)
-        color = LockPrefs.string(this, KEY_COLOR)
-        size = LockPrefs.int(this, KEY_SIZE, 100)
-        seek.progress = size
-        apply()
+    private fun segments(titles: List<String>, into: ArrayList<TextView>, onPick: (Int) -> Unit): View {
+        val row = LinearLayout(this)
+        titles.forEachIndexed { i, title ->
+            val tab = pill(title, 0) { onPick(i) }
+            into += tab
+            row.addView(tab, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        return row
+    }
+
+    private fun fill() {
+        val step = dp(78)
+        val first = strip.scrollX / step - 1
+        val shown = first..first + strip.width / step + 2
+        cells.forEachIndexed { i, cell ->
+            if (i in shown && cell.childCount == 0) {
+                val v = ClockFaceView(this, faces[i])
+                v.setLargeProgress(1f)
+                cell.addView(LockscreenActivity.FitFace(this, dp(92)).apply { addView(v) })
+            } else if (i !in shown && cell.childCount > 0) cell.removeAllViews()
+        }
+    }
+
+    /** Live blur of what is behind the window (system apps); a tinted pane where that is not available. */
+    private fun frost(v: View, radius: Int, dark: Boolean) {
+        val tint = if (dark) 0x80101218.toInt() else 0x8CFFFFFF.toInt()
+        val edge = GradientDrawable().apply { cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0x59FFFFFF) }
+        val blur = try {
+            val d = blurs[v] ?: v.rootSurfaceControl?.let { r -> r.javaClass.getMethod("createBackgroundBlurDrawable").invoke(r) as Drawable }
+            d?.also {
+                blurs[v] = it
+                val int = Int::class.javaPrimitiveType
+                it.javaClass.getMethod("setBlurRadius", int).invoke(it, dp(30))
+                it.javaClass.getMethod("setCornerRadius", Float::class.javaPrimitiveType).invoke(it, dp(radius).toFloat())
+                it.javaClass.getMethod("setColor", int).invoke(it, tint)
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (blur == null || !windowManager.isCrossWindowBlurEnabled) edge.setColor((tint and 0x00FFFFFF) or 0xD0000000.toInt())
+        v.background = if (blur != null && windowManager.isCrossWindowBlurEnabled) LayerDrawable(arrayOf(blur, edge)) else edge
     }
 
     private fun edited(at: Int = index): ClockFace {
@@ -188,7 +251,7 @@ class LockEditorActivity : Activity() {
     private fun apply() {
         repeat(3) { load(it) }
         place(0f)
-        name.text = "${faces[index].name}  (${index + 1} of ${faces.size})"
+        mark()
         dots.forEachIndexed { i, dot ->
             val c = colors[i]
             dot.background = GradientDrawable().apply {
@@ -237,8 +300,32 @@ class LockEditorActivity : Activity() {
     }
 
     private fun paintTabs() {
-        tabs.forEachIndexed { i, t -> t.background = rounded(if (i == mode) 0xFF4C6FFF.toInt() else 0x22FFFFFF, 20) }
-        sizeBox.visibility = if (mode == 0) View.VISIBLE else View.INVISIBLE
+        val dark = !light || mode == 2
+        val ink = if (dark) Color.WHITE else 0xFF14161C.toInt()
+        glass.forEach { (v, r) -> frost(v, r, dark) }
+        texts.forEach { it.setTextColor(ink) }
+        listOf(tabs to mode, panelTabs to panel).forEach { (list, on) ->
+            list.forEachIndexed { i, t ->
+                t.background = rounded(if (i == on) ACCENT else 0x00000000, 20)
+                t.setTextColor(if (i == on) Color.WHITE else ink)
+            }
+        }
+        panels.forEachIndexed { i, v -> v.visibility = if (i == panel) View.VISIBLE else View.GONE }
+        seek.isEnabled = mode == 0
+        seek.alpha = if (mode == 0) 1f else 0.35f
+        barsFor(dark)
+        if (panel == 0) strip.post { fill() }
+    }
+
+    private fun mark() {
+        name.text = faces[index].name
+        cells.forEachIndexed { i, c ->
+            c.background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0xCC232844.toInt())
+                if (i == index) setStroke(dp(3), ACCENT)
+            }
+        }
     }
 
     /** The finger drags the faces; on release they settle and only the far page is rebuilt. */
@@ -279,7 +366,7 @@ class LockEditorActivity : Activity() {
         pages.add(if (by > 0) 2 else 0, moved)
         load(if (by > 0) 2 else 0)
         place(dx + by * resources.displayMetrics.widthPixels)
-        name.text = "${faces[index].name}  (${index + 1} of ${faces.size})"
+        mark()
     }
 
     private fun settle() {
@@ -318,6 +405,7 @@ class LockEditorActivity : Activity() {
     }
 
     private companion object {
+        val ACCENT = 0xFF4C6FFF.toInt()
         const val KEY_COLOR = "editor_color"
         const val KEY_SIZE = "editor_size"
         const val KEY_INDEX = "editor_index"
