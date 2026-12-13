@@ -425,6 +425,24 @@ class LockEditorActivity : Activity() {
             alpha = 0f
             visibility = View.GONE
         }
+        // The stage view ends where the sheet starts (its layout slot), so with the sheet pulled down everything below
+        // that edge never reached editTouch. Touches that land outside the stage, the bar and the visible sheet are
+        // forwarded to the same editor, so an item can be picked / dragged anywhere on the screen.
+        var rootGesture = false
+        root.setOnTouchListener { _, e ->
+            if (panel != PANEL_EDIT || onHome) { rootGesture = false; return@setOnTouchListener false }
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                val barAt = IntArray(2)
+                val dockAt = IntArray(2)
+                bar.getLocationOnScreen(barAt)
+                dock.getLocationOnScreen(dockAt)
+                rootGesture = e.rawY > barAt[1] + bar.height && e.rawY < dockAt[1]
+            }
+            if (!rootGesture) return@setOnTouchListener false
+            val consumed = editTouch(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) rootGesture = false
+            consumed
+        }
         setContentView(FrameLayout(this).apply {
             addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(fader, FrameLayout.LayoutParams(MATCH, MATCH))
