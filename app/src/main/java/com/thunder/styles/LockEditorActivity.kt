@@ -140,7 +140,8 @@ class LockEditorActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 if (c == null) colors = intArrayOf(0xFF7FB2FF.toInt(), 0xFFC78BFF.toInt(), 0xFFFF9E7A.toInt())
                 else setColor(Color.parseColor(c))
-                setStroke(dp(if (c == color) 3 else 1), if (c == color) Color.WHITE else 0x55FFFFFF)
+                val on = c == this@LockEditorActivity.color
+                setStroke(dp(if (on) 3 else 1), if (on) Color.WHITE else 0x55FFFFFF)
             }
         }
     }
