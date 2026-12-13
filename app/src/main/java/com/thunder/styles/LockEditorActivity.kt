@@ -238,9 +238,9 @@ class LockEditorActivity : Activity() {
         texts += cancel
         barRow.addView(cancel, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
         // Lock screen | Home screen: what is being looked at; the wallpaper below is shared by both
-        val toggle = LinearLayout(this).apply { setPadding(dp(3), dp(3), dp(3), dp(3)) }
+        val toggle = GlassSegments(this)
         listOf("Lock", "Home").forEachIndexed { i, title ->
-            val p = pill(title, 0) { setHome(i == 1) }.apply { setPadding(dp(16), dp(7), dp(16), dp(7)) }
+            val p = pill(title, 0) { setHome(i == 1) }.apply { setPadding(0, dp(10), 0, dp(10)); gravity = android.view.Gravity.CENTER; minWidth = dp(76) }
             targets += p
             toggle.addView(p)
         }
@@ -254,9 +254,9 @@ class LockEditorActivity : Activity() {
             override fun onInterceptTouchEvent(ev: MotionEvent) = true
         }
         repeat(3) { i ->
-            val page = FrameLayout(this)
+            val page = FrameLayout(this).apply { clipChildren = false }
             val clock = ClockFaceView(this, edited(Math.floorMod(index + i - 1, faces.size))).apply { data = faceData }
-            page.addView(LockscreenActivity.FitFace(this, stageH).apply { addView(clock) }, FrameLayout.LayoutParams(MATCH, stageH))
+            page.addView(LockscreenActivity.FitFace(this, stageH).apply { clipChildren = false; addView(clock) }, FrameLayout.LayoutParams(MATCH, stageH))
             pages += page
             stage.addView(page, FrameLayout.LayoutParams(MATCH, stageH))
         }
@@ -288,6 +288,11 @@ class LockEditorActivity : Activity() {
             var from = 0f
             setOnTouchListener { _, e ->
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) from = e.rawY
+                if (e.actionMasked == MotionEvent.ACTION_MOVE) {
+                    val max = (dock.height - dp(110)).coerceAtLeast(0).toFloat()
+                    dock.animate().cancel()
+                    dock.translationY = ((if (sheetDown) max else 0f) + e.rawY - from).coerceIn(0f, max)
+                }
                 if (e.actionMasked == MotionEvent.ACTION_UP) {
                     val dy = e.rawY - from
                     sheetDown = if (Math.abs(dy) < dp(12)) !sheetDown else dy > 0
@@ -377,14 +382,14 @@ class LockEditorActivity : Activity() {
             })
         }
         // one panel at a time: the sheet is only as tall as what it shows
-        listOf<View>(strip, swatches, seek, wallStrip()).forEach {
-            panels += it
-            sheet.addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12); bottomMargin = dp(10) })
-        }
         editPanel = EditPanel(this, host, colors.filterNotNull())
-        panels += editPanel.view
-        sheet.addView(editPanel.view, LinearLayout.LayoutParams(MATCH, dp(228)).apply { topMargin = dp(12); bottomMargin = dp(10) })
-        tabRow = segments(listOf("Style", "Colour", "Size", "Wall", "Edit"), panelTabs) {
+        // the Colour section is the element editor: one place for colour, glass, parts and text
+        listOf<View>(strip, editPanel.view, seek, wallStrip()).forEach {
+            panels += it
+            val height = if (it === editPanel.view) dp(280) else WRAP
+            sheet.addView(it, LinearLayout.LayoutParams(MATCH, height).apply { topMargin = dp(12); bottomMargin = dp(10) })
+        }
+        tabRow = segments(listOf("Style", "Colour", "Size", "Wall"), panelTabs) {
             panel = it
             if (panel != PANEL_EDIT && groupMode) {
                 groupMode = false
@@ -392,7 +397,12 @@ class LockEditorActivity : Activity() {
             }
             android.transition.TransitionManager.beginDelayedTransition(dock, soft())
             paintTabs()
-            if (panel == PANEL_EDIT) apply() else syncOverlay()
+            if (panel == PANEL_EDIT) {
+                apply()
+                if (selectedKey == null) selectedKey = session.face.layers.firstOrNull()?.id
+                editPanel.refresh()
+                syncOverlay()
+            } else syncOverlay()
         }
         panelTabs.forEachIndexed { i, t ->
             t.contentDescription = t.text
@@ -1275,7 +1285,7 @@ class LockEditorActivity : Activity() {
         const val KEY_COLOR = "editor_color"
         const val KEY_SIZE = "editor_size"
         const val KEY_INDEX = "editor_index"
-        const val PANEL_EDIT = 4
+        const val PANEL_EDIT = 1
         const val REQ_IMAGE = 3
         const val REQ_FONT = 4
         const val MATCH = -1

@@ -76,8 +76,8 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
             }
             Unit
         }
-        val hw = (20 + 6 * lens) * d
-        val hh = (12 + 5 * lens) * d
+        val hw = (20 + 9 * lens) * d
+        val hh = (12 + 8 * lens) * d
         val alpha = (255 * (1 - 0.85f * lens)).toInt().coerceIn(0, 255)
         val knob = RectF(x - hw, y - hh, x + hw, y + hh)
         canvas.save()
