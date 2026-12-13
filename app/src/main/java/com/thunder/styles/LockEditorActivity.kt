@@ -57,6 +57,10 @@ class LockEditorActivity : Activity() {
     private var color: String? = null
     private var size = 100
     private var wall = ""
+    private var home = ""
+    private var forHome = false
+    private val targets = ArrayList<TextView>()
+    private lateinit var stageView: View
     private lateinit var backdrop: android.widget.ImageView
     private val wallCells = ArrayList<Pair<String, View>>()
     private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -73,8 +77,10 @@ class LockEditorActivity : Activity() {
         size = savedInstanceState?.getInt(KEY_SIZE) ?: LockPrefs.int(this, KEY_SIZE, 100)
         index = savedInstanceState?.getInt(KEY_INDEX) ?: index
         wall = savedInstanceState?.getString("wall") ?: LockPrefs.string(this, "editor_wall") ?: ""
-        overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
-        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+        home = savedInstanceState?.getString("home") ?: LockPrefs.string(this, "editor_home") ?: ""
+        // drawn over the screens page (translucent window), so there is no black frame between them
+        overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, android.R.anim.fade_out)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -102,6 +108,7 @@ class LockEditorActivity : Activity() {
             stage.addView(page, FrameLayout.LayoutParams(MATCH, stageH))
         }
         stage.setOnTouchListener(Swipe())
+        stageView = stage
         root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         name = label(15f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(10)) }
@@ -170,11 +177,18 @@ class LockEditorActivity : Activity() {
             })
         }
         // one panel at a time: the sheet is only as tall as what it shows
-        listOf<View>(strip, swatches, seek, wallStrip()).forEach {
+        listOf<View>(strip, swatches, seek, wallPanel()).forEach {
             panels += it
             sheet.addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12); bottomMargin = dp(10) })
         }
-        sheet.addView(segments(listOf("Style", "Colour", "Size", "Wallpaper"), panelTabs) { panel = it; android.transition.TransitionManager.beginDelayedTransition(dock); paintTabs() })
+        sheet.addView(segments(listOf("Style", "Colour", "Size", "Wall"), panelTabs) { panel = it
+            android.transition.TransitionManager.beginDelayedTransition(dock)
+            if (panel != 3 && forHome) {
+                forHome = false
+                pickWall(wall)
+            }
+            paintTabs()
+        })
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })
         scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
         backdrop = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
@@ -185,6 +199,8 @@ class LockEditorActivity : Activity() {
         })
         apply()
         paintTabs()
+        root.alpha = 0f
+        root.animate().alpha(1f).setDuration(240).start()
         pickWall(wall)
         window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         root.post { paintTabs(); strip.scrollTo((index - 1) * dp(78), 0); fill() }
@@ -194,6 +210,7 @@ class LockEditorActivity : Activity() {
         super.onSaveInstanceState(out)
         out.putInt(KEY_INDEX, index)
         out.putString("wall", wall)
+        out.putString("home", home)
         out.putString(KEY_COLOR, color)
         out.putInt(KEY_SIZE, size)
     }
@@ -241,11 +258,23 @@ class LockEditorActivity : Activity() {
         v.background = if (blur != null && windowManager.isCrossWindowBlurEnabled) LayerDrawable(arrayOf(blur, edge)) else edge
     }
 
+    private fun wallPanel(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(segments(listOf("Lock screen", "Home screen"), targets) {
+            forHome = it == 1
+            paintTabs()
+            pickWall(if (forHome) home else wall)
+        })
+        box.addView(wallStrip(), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+        return box
+    }
+
     /** "Gallery", "Home" (no own picture), then the ROM designs. */
     private fun wallStrip(): View {
         val row = LinearLayout(this)
         fun cell(title: String, path: String?, onTap: () -> Unit) {
             val box = FrameLayout(this).apply {
+                background = rounded(0xCC232844.toInt(), 16)
                 clipToOutline = true
                 setOnClickListener { onTap() }
                 pressScale()
@@ -261,7 +290,7 @@ class LockEditorActivity : Activity() {
             }
         }
         cell("+ Gallery", null) { startActivityForResult(android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 2) }
-        cell("Home", "") { pickWall("") }
+        cell("Default", "") { pickWall("") }
         val night = isNight(this)
         WallRepo.load().forEach { design ->
             design.file(night)?.let { f -> cell(design.label ?: design.name, f.path) { pickWall(f.path) } }
@@ -270,10 +299,10 @@ class LockEditorActivity : Activity() {
     }
 
     private fun pickWall(path: String) {
-        wall = path
+        if (forHome) home = path else wall = path
         wallCells.forEach { (p, box) ->
             box.background = rounded(0xCC232844.toInt(), 16)
-            box.foreground = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); if (p == wall) setStroke(dp(3), ACCENT) }
+            box.foreground = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); if (p == path) setStroke(dp(3), ACCENT) }
         }
         io.execute {
             val bitmap = if (path.isEmpty()) null else picture(path, resources.displayMetrics.widthPixels)
@@ -373,12 +402,14 @@ class LockEditorActivity : Activity() {
         val ink = if (dark) Color.WHITE else 0xFF14161C.toInt()
         glass.forEach { (v, r) -> frost(v, r, dark) }
         texts.forEach { it.setTextColor(ink) }
-        listOf(tabs to mode, panelTabs to panel).forEach { (list, on) ->
+        listOf(tabs to mode, panelTabs to panel, targets to if (forHome) 1 else 0).forEach { (list, on) ->
             list.forEachIndexed { i, t ->
                 t.background = rounded(if (i == on) ACCENT else 0x00000000, 20)
                 t.setTextColor(if (i == on) Color.WHITE else ink)
             }
         }
+        // on the Home target show the Home picture alone, without the lock clock
+        stageView.visibility = if (forHome && panel == 3) View.INVISIBLE else View.VISIBLE
         panels.forEachIndexed { i, v -> v.visibility = if (i == panel) View.VISIBLE else View.GONE }
         seek.isEnabled = mode == 0
         seek.alpha = if (mode == 0) 1f else 0.35f
@@ -456,6 +487,7 @@ class LockEditorActivity : Activity() {
     private fun save() {
         writeScreen(this, faces[index], index, color, size)
         LockPrefs.putString(this, "editor_wall", wall)
+        LockPrefs.putString(this, "editor_home", home)
         setResult(RESULT_OK)
         finish()
     }

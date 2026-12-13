@@ -39,18 +39,27 @@ internal fun picture(path: String, width: Int): android.graphics.Bitmap? = try {
     null
 }
 
-/** Sets the screen's wallpaper on the lock screen; an empty one makes the lock screen follow Home again. */
-internal fun applyWall(c: Context, wall: String) {
+/**
+ * Puts a screen's pictures on the phone. Home is written first so a Lock picture always ends on top of it.
+ * Empty Lock follows Home; empty Home leaves the current Home wallpaper alone.
+ */
+internal fun applyWall(c: Context, lock: String, home: String) {
     val app = c.applicationContext
-    if (wall == (LockPrefs.string(app, "wall_applied") ?: "")) return
-    LockPrefs.putString(app, "wall_applied", wall)
+    val newHome = home.isNotEmpty() && home != LockPrefs.string(app, "home_applied")
+    val newLock = lock != (LockPrefs.string(app, "wall_applied") ?: "")
+    if (!newHome && !newLock) return
+    if (newHome) LockPrefs.putString(app, "home_applied", home)
+    LockPrefs.putString(app, "wall_applied", lock)
     Thread {
         try {
             val wm = android.app.WallpaperManager.getInstance(app)
-            if (wall.isEmpty()) wm.clear(android.app.WallpaperManager.FLAG_LOCK)
-            else picture(wall, 1440)?.let { wm.setBitmap(it, null, true, android.app.WallpaperManager.FLAG_LOCK) }
+            val system = android.app.WallpaperManager.FLAG_SYSTEM
+            val locked = android.app.WallpaperManager.FLAG_LOCK
+            if (newHome) picture(home, 1440)?.let { wm.setBitmap(it, null, true, system) }
+            if (lock.isEmpty()) wm.clear(locked)
+            else picture(lock, 1440)?.let { wm.setBitmap(it, null, true, locked) }
         } catch (e: java.io.IOException) {
-            android.util.Log.w("ThunderStyles", "lock wallpaper", e)
+            android.util.Log.w("ThunderStyles", "screen wallpaper", e)
         }
     }.start()
 }

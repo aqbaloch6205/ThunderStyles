@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 /** Saved lock screens: swipe between them, tap one to use it, Customise or + to edit. */
 class LockScreensActivity : Activity() {
-    private data class Screen(val face: Int, val color: String?, val size: Int, val wall: String)
+    private data class Screen(val face: Int, val color: String?, val size: Int, val wall: String, val home: String)
 
     private lateinit var faces: List<ClockFace>
     private val screens = ArrayList<Screen>()
@@ -62,12 +62,12 @@ class LockScreensActivity : Activity() {
                 path.reset()
                 path.fillType = Path.FillType.EVEN_ODD
                 path.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
-                cards.forEach {
+                cards.filter { it.visibility == View.VISIBLE }.forEach {
                     val w = cw * it.scaleX
                     val h = ch * it.scaleY
                     val x = deck.left + it.left + it.translationX + (cw - w) / 2
                     val y = deck.top + it.top + (ch - h) / 2
-                    path.addRoundRect(x, y, x + w, y + h, dp(36).toFloat(), dp(36).toFloat(), Path.Direction.CW)
+                    path.addRoundRect(x, y, x + w, y + h, radius(it), radius(it), Path.Direction.CW)
                 }
                 c.drawPath(path, paint)
             }
@@ -76,12 +76,14 @@ class LockScreensActivity : Activity() {
             override fun onInterceptTouchEvent(ev: MotionEvent) = true
         }
         deck.setOnTouchListener(Drag())
+        deck.clipChildren = false
         caption = text(14f, "")
         remove = button("Delete", 0xFF2A2A2E.toInt()) { askRemove() }
         customise = button("Customise", 0xFF2A2A2E.toInt()) { edit(current(), false) }
         plus = button("+", 0xFF0A84FF.toInt()) { add() }
 
         val root = FrameLayout(this)
+        root.clipChildren = false
         root.addView(mask, FrameLayout.LayoutParams(-1, -1))
         root.addView(deck, FrameLayout.LayoutParams(-1, ch, Gravity.CENTER))
         root.addView(caption, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(56) })
@@ -108,6 +110,7 @@ class LockScreensActivity : Activity() {
         LockPrefs.string(this, "editor_color"),
         LockPrefs.int(this, "editor_size", 100),
         LockPrefs.string(this, "editor_wall") ?: "",
+        LockPrefs.string(this, "editor_home") ?: "",
     )
 
     private fun load() {
@@ -115,7 +118,7 @@ class LockScreensActivity : Activity() {
             val a = JSONArray(LockPrefs.string(this, "editor_screens") ?: "[]")
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                screens += Screen(o.getInt("face").coerceIn(0, faces.lastIndex), o.optString("color").ifEmpty { null }, o.optInt("size", 100), o.optString("wall"))
+                screens += Screen(o.getInt("face").coerceIn(0, faces.lastIndex), o.optString("color").ifEmpty { null }, o.optInt("size", 100), o.optString("wall"), o.optString("home"))
             }
         } catch (e: org.json.JSONException) {
             screens.clear()
@@ -126,7 +129,7 @@ class LockScreensActivity : Activity() {
 
     private fun store() {
         val a = JSONArray()
-        screens.forEach { a.put(JSONObject().put("face", it.face).put("color", it.color ?: "").put("size", it.size).put("wall", it.wall)) }
+        screens.forEach { a.put(JSONObject().put("face", it.face).put("color", it.color ?: "").put("size", it.size).put("wall", it.wall).put("home", it.home)) }
         LockPrefs.putString(this, "editor_screens", a.toString())
         LockPrefs.putInt(this, "editor_active", active)
     }
@@ -135,7 +138,8 @@ class LockScreensActivity : Activity() {
         active = i
         writeScreen(this, faces[screens[i].face], screens[i].face, screens[i].color, screens[i].size)
         LockPrefs.putString(this, "editor_wall", screens[i].wall)
-        applyWall(this, screens[i].wall)
+        LockPrefs.putString(this, "editor_home", screens[i].home)
+        applyWall(this, screens[i].wall, screens[i].home)
         store()
     }
 
@@ -169,6 +173,15 @@ class LockScreensActivity : Activity() {
                 setPadding(dp(14), dp(7), dp(14), dp(7))
                 tag = "badge"
             }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
+            if (s.home.isNotEmpty()) card.addView(android.widget.ImageView(this).apply {
+                contentDescription = "Home screen wallpaper"
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(picture(s.home, cw / 3))
+                background = rounded(Color.WHITE, 12)
+                clipToOutline = true
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                tag = "home"
+            }, FrameLayout.LayoutParams(cw / 4, ch / 4, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(60)) })
             cards += card
             deck.addView(card, FrameLayout.LayoutParams(cw, ch, Gravity.CENTER))
         }
@@ -215,26 +228,38 @@ class LockScreensActivity : Activity() {
         // the editor works on the live settings, so load this screen into them
         writeScreen(this, faces[screens[i].face], screens[i].face, screens[i].color, screens[i].size)
         LockPrefs.putString(this, "editor_wall", screens[i].wall)
+        LockPrefs.putString(this, "editor_home", screens[i].home)
         place(i.toFloat())
+        cards.forEachIndexed { n, card -> if (n != i) card.visibility = View.INVISIBLE }
+        cards[i].findViewWithTag<View>("home")?.visibility = View.GONE
         cards[i].findViewWithTag<View>("badge").visibility = View.GONE
         cards[i].bringToFront()
         chrome(0f)
-        ValueAnimator.ofFloat(1f, 1f / SCALE).apply {
+        ValueAnimator.ofFloat(1f, full()).apply {
             duration = 340
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { grow(i, it.animatedValue as Float) }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: android.animation.Animator) {
                     startActivityForResult(Intent(this@LockScreensActivity, LockEditorActivity::class.java), 1)
+                    // once the editor has drawn, clear the card so "Default" shows the real wallpaper through
+                    deck.postDelayed({ cards.getOrNull(i)?.alpha = 0f }, 700)
                 }
             })
             start()
         }
     }
 
+    /** The card scale that covers the whole window. */
+    private fun full() = maxOf(mask.width / cw.toFloat(), mask.height / ch.toFloat()).coerceAtLeast(1.01f)
+
+    private fun radius(card: View) = dp(36) * ((full() - card.scaleX) / (full() - 1f)).coerceIn(0f, 1f)
+
     private fun grow(i: Int, s: Float) {
         cards[i].scaleX = s
         cards[i].scaleY = s
+        // the card's clock hands over to the editor's while the card grows
+        cards[i].getChildAt(if (screens[i].wall.isEmpty()) 0 else 1).alpha = ((full() - s) / (full() - 1f)).coerceIn(0f, 1f)
         mask.invalidate()
     }
 
@@ -243,7 +268,7 @@ class LockScreensActivity : Activity() {
     /** Coming back from the editor: the full screen shrinks into its card again. */
     private fun shrink(i: Int) {
         chrome(1f)
-        ValueAnimator.ofFloat(1f / SCALE, 1f).apply {
+        ValueAnimator.ofFloat(full(), 1f).apply {
             duration = 420
             interpolator = DecelerateInterpolator(2f)
             addUpdateListener { grow(i, it.animatedValue as Float) }
