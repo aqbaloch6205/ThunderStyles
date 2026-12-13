@@ -12,14 +12,11 @@ half4 main(float2 p) {
     float2 h = float2(sign(q.x) * max(abs(q.x) - (c.x - r), 0.0), q.y);
     float e = clamp(length(h) / r, 0.0, 1.0);
     float2 o = h / max(length(h), 0.001) * pow(e, 3.0) * r * 0.55;
-    half4 g = img.eval(p - o);
-    g.r = img.eval(p - o * 1.18).r;
-    g.b = img.eval(p - o * 0.82).b;
-    return g;
+    return img.eval(p - o);
 }
 """
 
-/** Refracts whatever [content] draws under the pill [r], with a little colour fringing at the rim. */
+/** Refracts whatever [content] draws under the pill [r], (clear, no colour fringing). */
 internal class Lens {
     private val node = RenderNode("lens")
     private val shader = RuntimeShader(LENS)

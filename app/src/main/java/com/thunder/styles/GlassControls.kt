@@ -101,11 +101,20 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
     private var pos = 0f
     private var target = 0
     private var stretch = 0f
+    /** 0 at rest, 1 when the pill is fully inflated like a bubble (mid travel / while dragged). */
+    private var bulge = 0f
     private var downX = 0f
     private var dragging = false
     private var anim: ValueAnimator? = null
 
     init { setWillNotDraw(false); clipChildren = false }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // the bubble swells past the row, so the parents must not clip it
+        var v: android.view.ViewParent? = parent
+        repeat(3) { (v as? android.view.ViewGroup)?.clipChildren = false; v = v?.parent }
+    }
 
     fun select(i: Int) {
         if (i == target) return
@@ -117,15 +126,26 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
         anim?.cancel()
         if (!isLaidOut) { pos = to; invalidate(); return }
         val from = pos
+        val b0 = bulge
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 420
+            duration = 520
             interpolator = Motion.spring
             addUpdateListener {
                 val t = it.animatedValue as Float
                 pos = from + (to - from) * t
                 stretch = abs(to - from) * (t * (1 - t)).coerceAtLeast(0f)
+                // swells quickly, holds while travelling, settles back at the end
+                val tc = t.coerceIn(0f, 1f)
+                bulge = maxOf(b0 * (1f - tc), kotlin.math.sin(Math.PI * tc).toFloat().coerceIn(0f, 1f))
                 invalidate()
             }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (!cancelled) { bulge = 0f; stretch = 0f; invalidate() }
+                }
+            })
             start()
         }
     }
@@ -135,8 +155,8 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
     override fun dispatchDraw(canvas: Canvas) {
         if (childCount == 0) return super.dispatchDraw(canvas)
         val w = width.toFloat() / childCount
-        val grow = stretch * w * 0.6f
-        val lift = stretch * 8 * d
+        val grow = stretch * w * 0.6f + bulge * w * 0.10f
+        val lift = stretch * 4 * d + bulge * 6 * d
         val pill = RectF(pos * w + 3 * d - grow, 3 * d - lift, (pos + 1) * w - 3 * d + grow, height - 3 * d + lift)
         canvas.glass(RectF(0f, 0f, width.toFloat(), height.toFloat()), p, 0x2E808890, d)
         // at rest: full solid blue. Glass only while the pill is moving.
@@ -152,8 +172,19 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
         glassLens.cut(canvas, pill)
         super.dispatchDraw(canvas)
         canvas.restore()
+        // the solid blue melts away as the bubble inflates (no pop between rest and glass)
+        val blue = (1f - bulge * 2f).coerceIn(0f, 1f)
+        if (blue > 0f) {
+            p.shader = null
+            p.style = Paint.Style.FILL
+            p.color = Color.argb((blue * 255).toInt(), 0x4C, 0x6F, 0xFF)
+            canvas.drawRoundRect(pill, pill.height() / 2, pill.height() / 2, p)
+        }
         glassLens.draw(canvas, pill) { c ->
             c.drawColor(0x2AFFFFFF)
+            // what is under the bubble is magnified a little, like looking through a drop of glass
+            val zoom = 1f + 0.14f * bulge
+            c.scale(zoom, zoom, pill.centerX(), pill.centerY())
             for (i in 0 until childCount) {
                 val t = getChildAt(i) as android.widget.TextView
                 val text = Paint(t.paint).apply { color = t.currentTextColor; textAlign = Paint.Align.CENTER }
@@ -179,7 +210,7 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val at = (e.x / width * childCount - 0.5f).coerceIn(0f, childCount - 1f)
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> { dragging = true; anim?.cancel(); pos = at; stretch = 0.15f; invalidate() }
+            MotionEvent.ACTION_MOVE -> { dragging = true; anim?.cancel(); pos = at; stretch = 0.15f; bulge += (1f - bulge) * 0.3f; invalidate() }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val i = at.roundToInt()
                 dragging = false
