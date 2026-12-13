@@ -270,6 +270,23 @@ class LockEditorActivity : Activity() {
         }
         glass += sheet to 30
         dock = sheet
+        val handle = View(this).apply {
+            background = rounded(0x99808890.toInt(), 3)
+        }
+        val grip = FrameLayout(this).apply {
+            addView(handle, FrameLayout.LayoutParams(dp(44), dp(5), android.view.Gravity.CENTER))
+            var from = 0f
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) from = e.rawY
+                if (e.actionMasked == MotionEvent.ACTION_UP) {
+                    val dy = e.rawY - from
+                    sheetDown = if (Math.abs(dy) < dp(12)) !sheetDown else dy > 0
+                    sheetTo(sheetDown)
+                }
+                true
+            }
+        }
+        sheet.addView(grip, LinearLayout.LayoutParams(MATCH, dp(28)))
         sheet.addView(name)
         modeRow = segments(listOf("Large", "Small", "Always-on"), tabs) { show(it) }
         sheet.addView(modeRow)
@@ -448,7 +465,7 @@ class LockEditorActivity : Activity() {
     }
 
     private fun segments(titles: List<String>, into: ArrayList<TextView>, onPick: (Int) -> Unit): View {
-        val row = LinearLayout(this)
+        val row = GlassSegments(this)
         titles.forEachIndexed { i, title ->
             val tab = pill(title, 0) { onPick(i) }
             into += tab
@@ -781,7 +798,16 @@ class LockEditorActivity : Activity() {
     }
 
     /** Finger on the face while the Edit tab is open: select, drag (snaps to the other elements), tap empty space to deselect. */
+    private var sheetDown = false
+
+    /** Slides the sheet away (handle and mode row stay) so the clock can be edited. */
+    private fun sheetTo(down: Boolean) {
+        val y = if (down) (dock.height - dp(110)).coerceAtLeast(0).toFloat() else 0f
+        dock.animate().translationY(y).setStartDelay(0).setDuration(460).setInterpolator(Motion.spring).start()
+    }
+
     private fun editTouch(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) sheetTo(sheetDown)
         val clk = clock(1)
         val w = clk.width.toFloat()
         if (w <= 0f) return true
@@ -822,6 +848,7 @@ class LockEditorActivity : Activity() {
                 if (!dragMoved && Math.hypot((e.rawX - dragX).toDouble(), (e.rawY - dragY).toDouble()) < dp(6)) return true
                 if (!dragMoved) {
                     dragMoved = true
+                    sheetTo(true)
                     stageView.parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 val dx = (e.rawX - dragX) / w
@@ -988,8 +1015,10 @@ class LockEditorActivity : Activity() {
         texts.forEach { it.setTextColor(ink) }
         listOf(tabs to mode, panelTabs to panel, targets to if (onHome) 1 else 0).forEach { (list, on) ->
             list.forEachIndexed { i, t ->
-                t.background = rounded(if (i == on) ACCENT else 0x00000000, 20)
-                t.setTextColor(if (i == on) Color.WHITE else ink)
+                val glide = t.parent as? GlassSegments
+                glide?.select(on)
+                t.background = rounded(if (i == on && glide == null) ACCENT else 0x00000000, 20)
+                t.setTextColor(if (i == on && glide == null) Color.WHITE else ink)
             }
         }
         panels.forEachIndexed { i, v -> v.visibility = if (i == panel) View.VISIBLE else View.GONE }

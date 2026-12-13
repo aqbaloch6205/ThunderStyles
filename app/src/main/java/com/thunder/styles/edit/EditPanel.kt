@@ -88,6 +88,8 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private lateinit var weight: SeekBar
     private lateinit var opacity: SeekBar
     private lateinit var rotation: SeekBar
+    private val geometry = ArrayList<Triple<SeekBar, TextView, StyleKey>>()
+    private var lastKey: String? = null
     private val scaleText = label("", 12f)
     private val weightText = label("", 12f)
     private val opacityText = label("", 12f)
@@ -149,6 +151,31 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         rotation = slider("Rotation", rotationText, -180, 180, 0) { base, v -> host.session.write(base, key(), host.scope, StyleKey.ROTATION, v.toFloat()) }.also { selectionBlock.addView(it.first) }.second
         opacity = slider("Opacity", opacityText, 0, 100, 100) { base, v -> host.session.write(base, key(), host.scope, StyleKey.OPACITY, v / 100f) }.also { selectionBlock.addView(it.first) }.second
 
+        // geometry
+        fun geo(into: LinearLayout, title: String, style: StyleKey, min: Int, max: Int, start: Int, value: (Int) -> Float) {
+            val text = label("", 12f)
+            val made = slider(title, text, min, max, start) { base, v -> host.session.write(base, key(), host.scope, style, value(v)) }
+            into.addView(made.first)
+            geometry += Triple(made.second, text, style)
+        }
+        geo(selectionBlock, "Stretch width %", StyleKey.STRETCH_X, 50, 200, 100) { it / 100f }
+        geo(selectionBlock, "Stretch height %", StyleKey.STRETCH, 50, 200, 100) { it / 100f }
+        geo(selectionBlock, "Tilt X", StyleKey.TILT_X, -45, 45, 0) { it.toFloat() }
+        geo(selectionBlock, "Tilt Y", StyleKey.TILT_Y, -45, 45, 0) { it.toFloat() }
+        geo(textBlock, "Letter spacing", StyleKey.TRACKING, -20, 50, 0) { it / 100f }
+        geo(textBlock, "Line height %", StyleKey.LINE_HEIGHT, 60, 160, 100) { it / 100f }
+        geo(textBlock, "Font width %", StyleKey.WIDTH, 50, 200, 100) { host.session.read(key(), host.scope, StyleKey.WIDTH) * it / 100f }
+        geo(textBlock, "Font height %", StyleKey.HEIGHT, 50, 200, 100) { host.session.read(key(), host.scope, StyleKey.HEIGHT) * it / 100f }
+        val nudge = row()
+        listOf(Triple("←", -1, 0), Triple("→", 1, 0), Triple("↑", 0, -1), Triple("↓", 0, 1)).forEach { (t, x, y) ->
+            nudge.first.addView(chip(t) {
+                host.session.commit(host.session.moved(host.session.face, key(), large, x * 0.005f, y * 0.005f))
+                host.edited()
+            })
+        }
+        selectionBlock.addView(section("Position"))
+        selectionBlock.addView(nudge.second)
+
         // text only
         textChip = chip("Edit text") { editText() }
         textBlock.addView(textChip.let { row().also { r -> r.first.addView(textChip) }.second })
@@ -190,10 +217,24 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             textBlock.visibility = if (text) View.VISIBLE else View.GONE
             textChip.visibility = if (s.textOf(key) != null) View.VISIBLE else View.GONE
             set(scale, scaleText, 100, "%")
+            geometry.forEach { (bar, text, style) ->
+                val v = s.read(key, host.scope, style)
+                when (style) {
+                    StyleKey.WIDTH, StyleKey.HEIGHT -> set(bar, text, 100, "%")
+                    StyleKey.TILT_X, StyleKey.TILT_Y -> set(bar, text, v.toInt(), "°")
+                    else -> set(bar, text, Math.round(v * 100), "")
+                }
+            }
+            if (key != lastKey) {
+                selectionBlock.alpha = 0f
+                selectionBlock.translationY = ctx.dp(28).toFloat()
+                selectionBlock.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(com.thunder.styles.Motion.spring).start()
+            }
             set(rotation, rotationText, s.read(key, host.scope, StyleKey.ROTATION).toInt(), "°")
             set(opacity, opacityText, (s.read(key, host.scope, StyleKey.OPACITY) * 100f).toInt(), "%")
             set(weight, weightText, s.read(key, host.scope, StyleKey.WEIGHT).toInt(), "")
         }
+        lastKey = key
         paint()
     }
 
@@ -208,7 +249,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         val s = host.session
         val key = host.selected
         val chipFill = if (dark) 0x26FFFFFF else 0x1A000000
-        chips.forEach { it.setTextColor(ink); it.background = ctx.rounded(chipFill, 18) }
+        chips.forEach { it.setTextColor(ink); it.background = com.thunder.styles.glassButton(chipFill, ctx.resources.displayMetrics.density) }
         labels.forEach { it.setTextColor(ink and 0x00FFFFFF or 0xB3000000.toInt()) }
         val tint = ColorStateList.valueOf(ACCENT)
         seeks.forEach { it.progressTintList = tint; it.thumbTintList = tint }
@@ -350,7 +391,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         head.addView(label(title, 12f), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(value)
         box.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
-        val bar = SeekBar(ctx).apply {
+        val bar = com.thunder.styles.GlassSlider(ctx).apply {
             this.min = min
             this.max = max
             progress = start
@@ -386,6 +427,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
 
     private fun set(bar: SeekBar, text: TextView, v: Int, unit: String) {
         bar.progress = v.coerceIn(bar.min, bar.max)
+        bar.invalidate()
         text.text = "$v$unit"
     }
 
