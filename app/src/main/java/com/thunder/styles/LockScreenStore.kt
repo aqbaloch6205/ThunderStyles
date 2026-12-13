@@ -28,3 +28,29 @@ internal fun writeScreen(c: Context, preset: ClockFace, index: Int, color: Strin
     if (color == null && size == 100) LockPrefs.remove(c, PrefKeys.FACE_JSON)
     else LockPrefs.putString(c, PrefKeys.FACE_JSON, ClockFaceJsonMapper.toJson(styled(preset, color, size)))
 }
+
+/** Small or screen sized decode of a picture the app owns; ImageDecoder also applies the photo's rotation. */
+internal fun picture(path: String, width: Int): android.graphics.Bitmap? = try {
+    android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.io.File(path))) { dec, info, _ ->
+        val w = info.size.width
+        if (w > width) dec.setTargetSize(width, (info.size.height.toLong() * width / w).toInt())
+    }
+} catch (e: java.io.IOException) {
+    null
+}
+
+/** Sets the screen's wallpaper on the lock screen; an empty one makes the lock screen follow Home again. */
+internal fun applyWall(c: Context, wall: String) {
+    val app = c.applicationContext
+    if (wall == (LockPrefs.string(app, "wall_applied") ?: "")) return
+    LockPrefs.putString(app, "wall_applied", wall)
+    Thread {
+        try {
+            val wm = android.app.WallpaperManager.getInstance(app)
+            if (wall.isEmpty()) wm.clear(android.app.WallpaperManager.FLAG_LOCK)
+            else picture(wall, 1440)?.let { wm.setBitmap(it, null, true, android.app.WallpaperManager.FLAG_LOCK) }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("ThunderStyles", "lock wallpaper", e)
+        }
+    }.start()
+}

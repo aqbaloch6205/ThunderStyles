@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 /** Saved lock screens: swipe between them, tap one to use it, Customise or + to edit. */
 class LockScreensActivity : Activity() {
-    private data class Screen(val face: Int, val color: String?, val size: Int)
+    private data class Screen(val face: Int, val color: String?, val size: Int, val wall: String)
 
     private lateinit var faces: List<ClockFace>
     private val screens = ArrayList<Screen>()
@@ -34,6 +34,8 @@ class LockScreensActivity : Activity() {
     private lateinit var mask: View
     private lateinit var caption: TextView
     private lateinit var remove: TextView
+    private lateinit var plus: TextView
+    private lateinit var customise: TextView
     private var active = 0
     private var pos = 0f
     private var editing = -1
@@ -76,8 +78,8 @@ class LockScreensActivity : Activity() {
         deck.setOnTouchListener(Drag())
         caption = text(14f, "")
         remove = button("Delete", 0xFF2A2A2E.toInt()) { askRemove() }
-        val customise = button("Customise", 0xFF2A2A2E.toInt()) { edit(current(), false) }
-        val plus = button("+", 0xFF0A84FF.toInt()) { add() }
+        customise = button("Customise", 0xFF2A2A2E.toInt()) { edit(current(), false) }
+        plus = button("+", 0xFF0A84FF.toInt()) { add() }
 
         val root = FrameLayout(this)
         root.addView(mask, FrameLayout.LayoutParams(-1, -1))
@@ -105,6 +107,7 @@ class LockScreensActivity : Activity() {
         (LockPrefs.int(this, PrefKeys.FACE_STYLE, ClockFaces.STYLE_BASE) - ClockFaces.STYLE_BASE).coerceIn(0, faces.lastIndex),
         LockPrefs.string(this, "editor_color"),
         LockPrefs.int(this, "editor_size", 100),
+        LockPrefs.string(this, "editor_wall") ?: "",
     )
 
     private fun load() {
@@ -112,7 +115,7 @@ class LockScreensActivity : Activity() {
             val a = JSONArray(LockPrefs.string(this, "editor_screens") ?: "[]")
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                screens += Screen(o.getInt("face").coerceIn(0, faces.lastIndex), o.optString("color").ifEmpty { null }, o.optInt("size", 100))
+                screens += Screen(o.getInt("face").coerceIn(0, faces.lastIndex), o.optString("color").ifEmpty { null }, o.optInt("size", 100), o.optString("wall"))
             }
         } catch (e: org.json.JSONException) {
             screens.clear()
@@ -123,7 +126,7 @@ class LockScreensActivity : Activity() {
 
     private fun store() {
         val a = JSONArray()
-        screens.forEach { a.put(JSONObject().put("face", it.face).put("color", it.color ?: "").put("size", it.size)) }
+        screens.forEach { a.put(JSONObject().put("face", it.face).put("color", it.color ?: "").put("size", it.size).put("wall", it.wall)) }
         LockPrefs.putString(this, "editor_screens", a.toString())
         LockPrefs.putInt(this, "editor_active", active)
     }
@@ -131,6 +134,8 @@ class LockScreensActivity : Activity() {
     private fun use(i: Int) {
         active = i
         writeScreen(this, faces[screens[i].face], screens[i].face, screens[i].color, screens[i].size)
+        LockPrefs.putString(this, "editor_wall", screens[i].wall)
+        applyWall(this, screens[i].wall)
         store()
     }
 
@@ -150,7 +155,20 @@ class LockScreensActivity : Activity() {
                 scaleY = SCALE
             }
             val card = FrameLayout(this)
+            card.clipToOutline = true
+            card.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(36).toFloat())
+            }
+            if (s.wall.isNotEmpty()) card.addView(android.widget.ImageView(this).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(picture(s.wall, cw))
+            }, FrameLayout.LayoutParams(-1, -1))
             card.addView(full, FrameLayout.LayoutParams(dm.widthPixels, stageH).apply { topMargin = dp(48) })
+            card.addView(text(13f, "✓  In use").apply {
+                background = rounded(0xFF0A84FF.toInt(), 18)
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                tag = "badge"
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
             cards += card
             deck.addView(card, FrameLayout.LayoutParams(cw, ch, Gravity.CENTER))
         }
@@ -168,6 +186,7 @@ class LockScreensActivity : Activity() {
             card.scaleY = s
         }
         val i = current()
+        cards.forEachIndexed { n, card -> card.findViewWithTag<View>("badge").visibility = if (n == active) View.VISIBLE else View.GONE }
         caption.text = if (i == active) "Screen ${i + 1} of ${screens.size}  •  In use" else "Screen ${i + 1} of ${screens.size}  •  Tap to use"
         remove.text = "Delete"
         remove.visibility = if (screens.size > 1) View.VISIBLE else View.INVISIBLE
@@ -195,7 +214,41 @@ class LockScreensActivity : Activity() {
         added = isNew
         // the editor works on the live settings, so load this screen into them
         writeScreen(this, faces[screens[i].face], screens[i].face, screens[i].color, screens[i].size)
-        startActivityForResult(Intent(this, LockEditorActivity::class.java), 1)
+        LockPrefs.putString(this, "editor_wall", screens[i].wall)
+        place(i.toFloat())
+        cards[i].findViewWithTag<View>("badge").visibility = View.GONE
+        cards[i].bringToFront()
+        chrome(0f)
+        ValueAnimator.ofFloat(1f, 1f / SCALE).apply {
+            duration = 340
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { grow(i, it.animatedValue as Float) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    startActivityForResult(Intent(this@LockScreensActivity, LockEditorActivity::class.java), 1)
+                }
+            })
+            start()
+        }
+    }
+
+    private fun grow(i: Int, s: Float) {
+        cards[i].scaleX = s
+        cards[i].scaleY = s
+        mask.invalidate()
+    }
+
+    private fun chrome(a: Float) = listOf<View>(caption, remove, plus, customise).forEach { it.animate().alpha(a).setDuration(220).start() }
+
+    /** Coming back from the editor: the full screen shrinks into its card again. */
+    private fun shrink(i: Int) {
+        chrome(1f)
+        ValueAnimator.ofFloat(1f / SCALE, 1f).apply {
+            duration = 420
+            interpolator = DecelerateInterpolator(2f)
+            addUpdateListener { grow(i, it.animatedValue as Float) }
+            start()
+        }
     }
 
     @Deprecated("Activity result without AndroidX")
@@ -206,10 +259,12 @@ class LockScreensActivity : Activity() {
             screens[i] = prefsScreen()
             use(i)
             rebuild(i)
+            shrink(i)
         } else {
             if (added) screens.removeAt(i)
             use(active.coerceAtMost(screens.lastIndex))
             rebuild(i.coerceAtMost(screens.lastIndex))
+            shrink(current())
         }
     }
 
@@ -244,7 +299,12 @@ class LockScreensActivity : Activity() {
                     val dx = e.rawX - x
                     if (abs(dx) < dp(8) && e.actionMasked == MotionEvent.ACTION_UP) {
                         use(current())
-                        place(pos)
+                        place(pos.roundToInt().toFloat())
+                        cards[current()].findViewWithTag<View>("badge").apply {
+                            scaleX = 0.4f
+                            scaleY = 0.4f
+                            animate().scaleX(1f).scaleY(1f).setInterpolator(android.view.animation.OvershootInterpolator(3f)).setDuration(360).start()
+                        }
                     } else {
                         val flick = abs(dx) > dp(40) && e.eventTime - at < 250
                         val to = if (flick) from.roundToInt() + (if (dx < 0) 1 else -1) else current()
