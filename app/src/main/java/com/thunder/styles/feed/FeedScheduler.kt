@@ -52,7 +52,8 @@ object FeedScheduler {
     private fun name(c: Context) = ComponentName(c, FeedJobService::class.java)
 
     private fun schedule(c: Context, info: JobInfo) {
-        c.getSystemService(JobScheduler::class.java)?.schedule(info)
+        // never let a scheduling failure crash Application.onCreate
+        runCatching { c.getSystemService(JobScheduler::class.java)?.schedule(info) }
     }
 
     internal fun run(c: Context, id: Int): Boolean = when (id) {
