@@ -1,14 +1,16 @@
 package com.thunder.styles
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -26,8 +28,16 @@ import kotlin.math.abs
 /** Full screen lock editor: swipe for faces, pick a colour and size. Nothing is saved until Done. */
 class LockEditorActivity : Activity() {
     private lateinit var faces: List<ClockFace>
-    private lateinit var view: ClockFaceView
-    private lateinit var fit: View
+    /** previous, current, next: built ahead so a swipe only moves views, never builds them. */
+    private val pages = ArrayList<FrameLayout>()
+    private lateinit var scrim: View
+    private lateinit var sizeBox: View
+    private val tabs = ArrayList<TextView>()
+    private var large = 1f
+    private var aod = 0f
+    private var mode = 0
+    private var motion: ValueAnimator? = null
+    private var slide = 0f
     private lateinit var name: TextView
     private val dots = ArrayList<View>()
     private var index = 0
@@ -48,36 +58,28 @@ class LockEditorActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
             fitsSystemWindows = true
         }
         val bar = FrameLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
-        bar.addView(pill("Cancel", 0x33FFFFFF) { finish() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
+        bar.addView(pill("Cancel", 0x80000000.toInt()) { finish() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
         bar.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
         root.addView(bar)
 
-        val stageH = (resources.displayMetrics.heightPixels * 0.52f).toInt()
-        view = ClockFaceView(this, faces[index])
-        view.setLargeProgress(1f)
-        view.setAodProgress(0f)
-        fit = LockscreenActivity.FitFace(this, stageH).apply { addView(view) }
-        val swipe = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true
-            override fun onFling(a: MotionEvent?, b: MotionEvent, vx: Float, vy: Float): Boolean {
-                if (abs(vx) < abs(vy)) return false
-                step(if (vx < 0) 1 else -1)
-                return true
-            }
-        })
-        val stage = FrameLayout(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1B2447.toInt(), 0xFF3A2A5C.toInt(), 0xFF101524.toInt()))
-                .apply { cornerRadius = dp(32).toFloat(); setStroke(dp(1), 0x55FFFFFF) }
-            setOnTouchListener { _, e -> swipe.onTouchEvent(e) }
-            addView(fit, FrameLayout.LayoutParams(MATCH, stageH, Gravity.CENTER))
+        val stageH = (resources.displayMetrics.heightPixels * 0.55f).toInt()
+        val stage = object : FrameLayout(this) {
+            override fun onInterceptTouchEvent(ev: MotionEvent) = true
         }
-        root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { leftMargin = dp(28); rightMargin = dp(28) })
+        repeat(3) { i ->
+            val page = FrameLayout(this)
+            val clock = ClockFaceView(this, faces[Math.floorMod(index + i - 1, faces.size)])
+            page.addView(LockscreenActivity.FitFace(this, stageH).apply { addView(clock) }, FrameLayout.LayoutParams(MATCH, stageH))
+            pages += page
+            stage.addView(page, FrameLayout.LayoutParams(MATCH, stageH))
+        }
+        stage.setOnTouchListener(Swipe())
+        root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        name = label(15f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(10), 0, dp(6)) }
+        name = label(15f).apply { typeface = Typeface.DEFAULT_BOLD; setShadowLayer(8f, 0f, 1f, Color.BLACK); setPadding(0, dp(10), 0, dp(6)) }
         root.addView(name)
 
         val sheet = LinearLayout(this).apply {
@@ -85,6 +87,13 @@ class LockEditorActivity : Activity() {
             background = GradientDrawable().apply { setColor(0xFF1C1D24.toInt()); cornerRadius = dp(28).toFloat() }
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
+        val states = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(12)) }
+        listOf("Large", "Small", "Always-on").forEachIndexed { i, title ->
+            val tab = pill(title, 0) { show(i) }
+            tabs += tab
+            states.addView(tab, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        sheet.addView(states)
         val row = LinearLayout(this)
         colors.forEach { c ->
             val dot = View(this).apply {
@@ -96,20 +105,42 @@ class LockEditorActivity : Activity() {
             row.addView(dot, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
         }
         sheet.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
-        sheet.addView(label(12f).apply { text = "Clock size"; setPadding(0, dp(12), 0, dp(4)) })
-        sheet.addView(SeekBar(this).apply {
+        val sizes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sizeBox = sizes
+        sizes.addView(label(12f).apply { text = "Clock size"; setPadding(0, dp(12), 0, dp(4)) })
+        sizes.addView(SeekBar(this).apply {
             min = 70
             max = 130
             progress = size
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { if (user) { size = p; apply() } }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) {}
+                private var from = 100
+                // while dragging only scale on the GPU; rebuild the face once, on release
+                override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) {
+                    if (!user) return
+                    size = p
+                    val v = clock(1)
+                    v.pivotX = v.width / 2f
+                    v.pivotY = 0f
+                    v.scaleX = p / from.toFloat()
+                    v.scaleY = v.scaleX
+                }
+                override fun onStartTrackingTouch(s: SeekBar) { from = size }
+                override fun onStopTrackingTouch(s: SeekBar) {
+                    clock(1).scaleX = 1f
+                    clock(1).scaleY = 1f
+                    apply()
+                }
             })
         })
+        sheet.addView(sizes)
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })
-        setContentView(root)
+        scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+        setContentView(FrameLayout(this).apply {
+            addView(scrim, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
+        })
         apply()
+        paintTabs()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -119,8 +150,8 @@ class LockEditorActivity : Activity() {
         out.putInt(KEY_SIZE, size)
     }
 
-    private fun edited(): ClockFace {
-        var face = faces[index]
+    private fun edited(at: Int = index): ClockFace {
+        var face = faces[at]
         color?.let { c ->
             val ids = face.layers.map { it.id }
             face = FaceEditor.writeColor(face, ids, EditScope.LARGE, c)
@@ -130,9 +161,18 @@ class LockEditorActivity : Activity() {
         return face
     }
 
+    private fun clock(page: Int) = (pages[page].getChildAt(0) as android.view.ViewGroup).getChildAt(0) as ClockFaceView
+
+    private fun load(page: Int) {
+        clock(page).face = edited(Math.floorMod(index + page - 1, faces.size))
+        clock(page).setLargeProgress(large)
+        clock(page).setAodProgress(aod)
+        pages[page].getChildAt(0).requestLayout()
+    }
+
     private fun apply() {
-        view.face = edited()
-        fit.requestLayout()
+        repeat(3) { load(it) }
+        place(0f)
         name.text = "${faces[index].name}  (${index + 1} of ${faces.size})"
         dots.forEachIndexed { i, dot ->
             val c = colors[i]
@@ -146,12 +186,96 @@ class LockEditorActivity : Activity() {
         }
     }
 
-    private fun step(by: Int) {
+    private fun place(dx: Float) {
+        slide = dx
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        pages.forEachIndexed { i, p ->
+            p.translationX = (i - 1) * w + dx
+            p.alpha = (1f - abs(p.translationX) / w * 0.6f).coerceIn(0f, 1f)
+        }
+    }
+
+    /** Morphs the clock between Large, Small and Always-on, like the lock screen does. */
+    private fun show(to: Int) {
+        mode = to
+        paintTabs()
+        motion?.cancel()
+        val l0 = large
+        val a0 = aod
+        val l1 = if (to == 1) 0f else 1f
+        val a1 = if (to == 2) 1f else 0f
+        motion = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 450
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                large = l0 + (l1 - l0) * t
+                aod = a0 + (a1 - a0) * t
+                scrim.alpha = aod
+                clock(1).setLargeProgress(large)
+                clock(1).setAodProgress(aod)
+            }
+            start()
+        }
+        // the neighbours are off screen: give them the end state directly
+        listOf(0, 2).forEach { clock(it).setLargeProgress(l1); clock(it).setAodProgress(a1) }
+    }
+
+    private fun paintTabs() {
+        tabs.forEachIndexed { i, t -> t.background = rounded(if (i == mode) 0xFF4C6FFF.toInt() else 0x22FFFFFF, 20) }
+        sizeBox.visibility = if (mode == 0) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** The finger drags the faces; on release they settle and only the far page is rebuilt. */
+    private inner class Swipe : View.OnTouchListener {
+        private var downX = 0f
+        private var tracker: VelocityTracker? = null
+
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    motion?.end()
+                    downX = e.rawX - slide
+                    tracker = VelocityTracker.obtain().apply { addMovement(e) }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    tracker?.addMovement(e)
+                    place(e.rawX - downX)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    tracker?.computeCurrentVelocity(1000)
+                    val vx = tracker?.xVelocity ?: 0f
+                    tracker?.recycle()
+                    tracker = null
+                    val dx = e.rawX - downX
+                    val by = if (abs(dx) > v.width / 3 || abs(vx) > dp(600)) (if (dx < 0) 1 else -1) else 0
+                    if (by != 0) turn(by, dx)
+                    settle()
+                }
+            }
+            return true
+        }
+    }
+
+    /** Recycles the page that left the screen as the new neighbour, keeping everything where the finger left it. */
+    private fun turn(by: Int, dx: Float) {
         index = Math.floorMod(index + by, faces.size)
-        apply()
-        view.translationX = by * dp(80).toFloat()
-        view.alpha = 0f
-        view.animate().translationX(0f).alpha(1f).setDuration(220).start()
+        val moved = pages.removeAt(if (by > 0) 0 else 2)
+        pages.add(if (by > 0) 2 else 0, moved)
+        load(if (by > 0) 2 else 0)
+        place(dx + by * resources.displayMetrics.widthPixels)
+        name.text = "${faces[index].name}  (${index + 1} of ${faces.size})"
+    }
+
+    private fun settle() {
+        val from = slide
+        motion?.end()
+        motion = ValueAnimator.ofFloat(from, 0f).apply {
+            duration = 280
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener { place(it.animatedValue as Float) }
+            start()
+        }
     }
 
     private fun save() {

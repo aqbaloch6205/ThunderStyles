@@ -68,7 +68,7 @@
         <activity
             android:name=".LockEditorActivity"
             android:exported="false"
-            android:theme="@style/Theme.Styles" />
+            android:theme="@style/Theme.Styles.Editor" />
 
         <activity
             android:name=".LockscreenActivity"

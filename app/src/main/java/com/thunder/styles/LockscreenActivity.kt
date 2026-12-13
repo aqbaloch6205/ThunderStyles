@@ -128,7 +128,9 @@ class LockscreenActivity : Activity() {
     // the editor may have changed the face
     override fun onRestart() {
         super.onRestart()
-        recreate()
+        selected = (LockPrefs.int(this, PrefKeys.FACE_STYLE, ClockFaces.STYLE_BASE) - ClockFaces.STYLE_BASE)
+            .coerceIn(0, (faces.size - 1).coerceAtLeast(0))
+        showSelection(false)
     }
 
     override fun onDestroy() {
@@ -224,7 +226,7 @@ class LockscreenActivity : Activity() {
         }
         big = faceView(faces.getOrNull(selected))
         stage.setOnClickListener { startActivity(android.content.Intent(this, LockEditorActivity::class.java)) }
-        stage.addView(FitFace(this, stageH).apply { addView(big) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH))
+        stage.addView(FitFace(this, stageH - dp(24)).apply { addView(big) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH - dp(24), Gravity.CENTER))
         card.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH).apply {
             leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(10)
         })
