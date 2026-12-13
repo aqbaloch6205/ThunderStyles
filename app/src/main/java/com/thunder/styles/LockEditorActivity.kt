@@ -154,6 +154,12 @@ class LockEditorActivity : Activity() {
             if (session.ungroup(key)) selectedKey = null else toast("Not a group")
             afterEdit()
         }
+        override fun pick(key: String) {
+            selectedKey = key
+            editPanel.refresh()
+            syncOverlay()
+        }
+
         override fun doRemove() {
             val key = selectedKey ?: return
             if (!session.remove(key)) {
@@ -387,6 +393,11 @@ class LockEditorActivity : Activity() {
             android.transition.TransitionManager.beginDelayedTransition(dock, soft())
             paintTabs()
             if (panel == PANEL_EDIT) apply() else syncOverlay()
+        }
+        panelTabs.forEachIndexed { i, t ->
+            t.contentDescription = t.text
+            t.text = ""
+            t.setCompoundDrawables(null, TabIcon(i, resources.displayMetrics.density), null, null)
         }
         sheet.addView(tabRow)
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })
@@ -1102,6 +1113,7 @@ class LockEditorActivity : Activity() {
                 glide?.select(on)
                 t.background = rounded(if (i == on && glide == null) ACCENT else 0x00000000, 20)
                 t.setTextColor(if (i == on) Color.WHITE else ink)
+                (t.compoundDrawables[1] as? TabIcon)?.color(if (i == on) Color.WHITE else ink)
             }
         }
         panels.forEachIndexed { i, v ->

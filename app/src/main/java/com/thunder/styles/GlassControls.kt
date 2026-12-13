@@ -36,6 +36,8 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lens = 0f
     private val glassLens = Lens()
+    var spectrum: IntArray? = null
+        set(v) { field = v; invalidate() }
     private var anim: ValueAnimator? = null
 
     init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false }
@@ -66,6 +68,12 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
             c.drawRoundRect(l, y - 3 * d, r, y + 3 * d, 3 * d, 3 * d, p)
             p.color = 0xFF0A84FF.toInt()
             c.drawRoundRect(l, y - 3 * d, x, y + 3 * d, 3 * d, 3 * d, p)
+            spectrum?.let {
+                p.color = -1
+                p.shader = LinearGradient(l, y, r, y, it, null, Shader.TileMode.CLAMP)
+                c.drawRoundRect(l, y - 5 * d, r, y + 5 * d, 5 * d, 5 * d, p)
+                p.shader = null
+            }
             Unit
         }
         val hw = (20 + 6 * lens) * d
@@ -77,6 +85,11 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
         track(canvas)
         canvas.restore()
         if (lens > 0f) glassLens.draw(canvas, knob, track)
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(alpha, 255, 255, 255)
+        p.setShadowLayer(5 * d, 0f, 2 * d, 0x66000000)
+        canvas.drawRoundRect(knob, hh, hh, p)
+        p.clearShadowLayer()
         canvas.glass(knob, p, Color.argb(alpha, 255, 255, 255), d)
     }
 }
@@ -144,6 +157,12 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
             for (i in 0 until childCount) {
                 val t = getChildAt(i) as android.widget.TextView
                 val text = Paint(t.paint).apply { color = t.currentTextColor; textAlign = Paint.Align.CENTER }
+                (t.compoundDrawables[1] as? TabIcon)?.let {
+                    c.save()
+                    c.translate(t.left + (t.width - it.bounds.width()) / 2f, t.top + t.paddingTop.toFloat())
+                    it.draw(c)
+                    c.restore()
+                }
                 c.drawText(t.text.toString(), t.left + t.width / 2f, t.top + t.height / 2f - (text.ascent() + text.descent()) / 2, text)
             }
         }

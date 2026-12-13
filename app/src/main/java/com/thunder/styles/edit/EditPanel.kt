@@ -42,6 +42,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
 
         /** A change was committed to the session: rebuild the stage and the panel. */
         fun edited()
+        fun pick(key: String)
 
         /** Live preview while a slider moves (not committed yet). */
         fun preview(face: ClockFace)
@@ -91,6 +92,12 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private val geometry = ArrayList<Triple<SeekBar, TextView, StyleKey>>()
     private val advanced = ArrayList<View>()
     private var more = false
+    private val parts = row()
+    private val hsv = FloatArray(3)
+    private lateinit var pickers: List<com.thunder.styles.GlassSlider>
+    private lateinit var glassRow: View
+    private lateinit var glassBar: SeekBar
+    private lateinit var glassText: TextView
     private var lastKey: String? = null
     private val scaleText = label("", 12f)
     private val weightText = label("", 12f)
@@ -135,6 +142,20 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         selectionBlock.addView(section("Colour"))
         selectionBlock.addView(dots.second)
 
+        // custom colour: hue, saturation, brightness, each track showing what it will give
+        fun picker(title: String, max: Int, index: Int): com.thunder.styles.GlassSlider {
+            val text = label("", 12f)
+            val made = slider(title, text, 0, max, 0) { base, v ->
+                hsv[index] = if (index == 0) v.toFloat() else v / 100f
+                spectra()
+                text.text = v.toString()
+                host.session.withColor(base, key(), host.scope, String.format("#%06X", Color.HSVToColor(hsv) and 0xFFFFFF))
+            }
+            selectionBlock.addView(made.first)
+            return made.second as com.thunder.styles.GlassSlider
+        }
+        pickers = listOf(picker("Tint", 360, 0), picker("Strength of colour", 100, 1), picker("Brightness", 100, 2))
+
         // effect + align
         FaceTextEffect.entries.forEach { e ->
             val c = chip(e.name.lowercase().replaceFirstChar { it.uppercase() }) { effect(e) }
@@ -148,6 +169,17 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         }
         selectionBlock.addView(section("Style"))
         selectionBlock.addView(looks.second)
+
+        val glassText = label("", 12f)
+        val glassMade = slider("Glass amount", glassText, 0, 100, 50) { base, v -> host.session.write(base, key(), host.scope, StyleKey.EFFECT_TINT, v / 100f) }
+        glassRow = glassMade.first
+        glassBar = glassMade.second
+        this.glassText = glassText
+        selectionBlock.addView(glassRow)
+
+        // every part of the face, so date, time and the rest can be picked one by one
+        selectionBlock.addView(section("Parts"), 0)
+        selectionBlock.addView(parts.second, 1)
 
         scale = slider("Size", scaleText, 40, 250, 100) { base, v -> host.session.scaled(base, key(), large, v / 100f) }.also { selectionBlock.addView(it.first) }.second
         rotation = slider("Rotation", rotationText, -180, 180, 0) { base, v -> host.session.write(base, key(), host.scope, StyleKey.ROTATION, v.toFloat()) }.also { selectionBlock.addView(it.first) }.second
@@ -209,6 +241,12 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         refresh()
     }
 
+    private fun spectra() {
+        pickers[0].spectrum = IntArray(7) { Color.HSVToColor(floatArrayOf(it * 60f, 1f, 1f)) }
+        pickers[1].spectrum = intArrayOf(Color.HSVToColor(floatArrayOf(hsv[0], 0f, hsv[2])), Color.HSVToColor(floatArrayOf(hsv[0], 1f, hsv[2])))
+        pickers[2].spectrum = intArrayOf(Color.BLACK, Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f)))
+    }
+
     private fun key(): String = host.selected.orEmpty()
 
     // ---- state --------------------------------------------------------------------------------------------------
@@ -232,6 +270,20 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             val text = s.fontOf(key) != null
             textBlock.visibility = if (text) View.VISIBLE else View.GONE
             textChip.visibility = if (s.textOf(key) != null) View.VISIBLE else View.GONE
+            Color.colorToHSV(runCatching { Color.parseColor(s.color(key, host.scope)) }.getOrDefault(Color.WHITE), hsv)
+            pickers.forEachIndexed { i, bar -> bar.progress = (if (i == 0) hsv[0] else hsv[i] * 100).toInt(); bar.invalidate() }
+            spectra()
+            glassRow.visibility = if (s.effect(key, host.scope)?.name == "GLASS") View.VISIBLE else View.GONE
+            set(glassBar, glassText, (s.read(key, host.scope, StyleKey.EFFECT_TINT) * 100).toInt(), "%")
+            parts.first.removeAllViews()
+            s.face.layers.forEach { layer ->
+                val name = s.textOf(layer.id)?.takeIf { it.isNotBlank() } ?: layer.id.replace('_', ' ')
+                val c = chip(name) { host.pick(layer.id) }
+                chips.remove(c)
+                c.setTextColor(if (layer.id == key) Color.WHITE else ink)
+                c.background = if (layer.id == key) ctx.rounded(0xFF30D158.toInt(), 18) else com.thunder.styles.glassButton(0x26808890, ctx.resources.displayMetrics.density)
+                parts.first.addView(c)
+            }
             set(scale, scaleText, 100, "%")
             geometry.forEach { (bar, text, style) ->
                 val v = s.read(key, host.scope, style)
