@@ -56,7 +56,8 @@ internal class EditOverlay(ctx: Context) : View(ctx) {
         val s = (parent as View).scaleX
         val x = (rawX - at[0]) / s
         val y = (rawY - at[1]) / s
-        val r = context.dp(28) / s
+        // grab zone shrinks with the item so the body of a small item always stays a drag (move only) area
+        val r = (context.dp(28) / s).coerceAtMost(0.3f * minOf(b.width(), b.height())).coerceAtLeast(context.dp(16) / s)
         return when {
             kotlin.math.hypot(x - b.right, y - b.bottom) < r -> 1
             kotlin.math.hypot(x - b.right, y - b.top) < r -> 2
