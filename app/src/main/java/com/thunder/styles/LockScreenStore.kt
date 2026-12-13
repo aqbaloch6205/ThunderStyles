@@ -30,36 +30,12 @@ internal fun writeScreen(c: Context, preset: ClockFace, index: Int, color: Strin
 }
 
 /** Small or screen sized decode of a picture the app owns; ImageDecoder also applies the photo's rotation. */
-internal fun picture(path: String, width: Int): android.graphics.Bitmap? = try {
+internal fun picture(path: String, width: Int, soft: Boolean = false): android.graphics.Bitmap? = try {
     android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.io.File(path))) { dec, info, _ ->
+        if (soft) dec.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
         val w = info.size.width
         if (w > width) dec.setTargetSize(width, (info.size.height.toLong() * width / w).toInt())
     }
 } catch (e: java.io.IOException) {
     null
-}
-
-/**
- * Puts a screen's pictures on the phone. Home is written first so a Lock picture always ends on top of it.
- * Empty Lock follows Home; empty Home leaves the current Home wallpaper alone.
- */
-internal fun applyWall(c: Context, lock: String, home: String) {
-    val app = c.applicationContext
-    val newHome = home.isNotEmpty() && home != LockPrefs.string(app, "home_applied")
-    val newLock = lock != (LockPrefs.string(app, "wall_applied") ?: "")
-    if (!newHome && !newLock) return
-    if (newHome) LockPrefs.putString(app, "home_applied", home)
-    LockPrefs.putString(app, "wall_applied", lock)
-    Thread {
-        try {
-            val wm = android.app.WallpaperManager.getInstance(app)
-            val system = android.app.WallpaperManager.FLAG_SYSTEM
-            val locked = android.app.WallpaperManager.FLAG_LOCK
-            if (newHome) picture(home, 1440)?.let { wm.setBitmap(it, null, true, system) }
-            if (lock.isEmpty()) wm.clear(locked)
-            else picture(lock, 1440)?.let { wm.setBitmap(it, null, true, locked) }
-        } catch (e: java.io.IOException) {
-            android.util.Log.w("ThunderStyles", "screen wallpaper", e)
-        }
-    }.start()
 }

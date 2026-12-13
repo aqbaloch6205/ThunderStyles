@@ -41,6 +41,8 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // lock screens page opens instantly: faces parsed and saved wallpapers decoded before it is tapped
+        Pics.warm(this)
         actionBar?.hide()
         val night = isNight(this)
         pal = Pal(night)

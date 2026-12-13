@@ -162,4 +162,18 @@ How it reaches the lock screen (engine = `ThunderLockEngine` dex in framework.ja
 - Bundled fonts are read from the ROM folder `/system/product/fonts/ThunderClock`, not from the APK.
 - Keys written (all in `PrefKeys`): `clock_enabled`, `face_style` (2000 + index of the face), `face_json` (cleared when a
   preset is picked), `burn_in_protection`, `dynamic_clock`, `instant_reveal`.
+
+### Saved screens and the editor (v6.20)
+- A **screen** = a Lock side and a Home side that share **one wallpaper** (`editor_screens`: face, colour, size, wall). Picking a
+  wallpaper in the editor sets both Home and Lock (`WallApply`, one request at a time, only the latest runs). A screen that had
+  no picture gets a copy of the phone's current Lock wallpaper the first time the page opens, so every card owns its picture.
+- The editor's **Lock | Home** switch is in the top bar: Lock shows the clock, Home shows the wallpaper with an icon grid
+  (`HomeMock`); on Home only the Wall panel is available. Wall = "+ Gallery", the screen's current picture, ROM designs.
+- **Opens smooth:** `Pics` keeps decoded wallpapers in memory (`HomeActivity` warms it), so the screens page and the editor draw
+  the saved wallpaper on the first frame. The screens window is black (`Theme.Styles.Screens`), so the phone's current wallpaper never
+  shows first. Slow work is off the UI thread; only the active card builds its clock before the page appears, the rest fill in when idle.
+- **Motion:** spring settle (`Motion.spring`, `Motion.bounce`), rubber band past the first / last card (`rubber()`), velocity based
+  swipes, haptic ticks, card <-> editor hand-over without a blink (`Handover`).
+- Pictures no screen uses any more (cancelled picks, deleted screens) are removed from `files/screens/` (`Pics.prune`).
+
 Not built yet: face editor, weather / widgets / media pages, depth effect.

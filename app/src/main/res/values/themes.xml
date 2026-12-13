@@ -8,6 +8,11 @@
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
+    <!-- opaque black, no wallpaper behind: the saved screens page never shows the phone's current wallpaper while it opens -->
+    <style name="Theme.Styles.Screens">
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
     <style name="Theme.Styles.Overlay">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

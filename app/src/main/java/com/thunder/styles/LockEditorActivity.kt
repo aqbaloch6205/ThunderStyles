@@ -4,20 +4,23 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.WallpaperColors
 import android.app.WallpaperManager
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.LayerDrawable
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
-import android.view.animation.DecelerateInterpolator
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -27,29 +30,41 @@ import com.thunder.lock.domain.model.ClockFace
 import com.thunder.lock.engine.ClockFaceView
 import kotlin.math.abs
 
-/** Full screen lock editor: swipe for faces, pick a colour and size. Nothing is saved until Done. */
+/**
+ * Full screen lock editor: swipe for faces, pick a colour, size and wallpaper. Nothing is saved until Done.
+ * A screen has a Lock side and a Home side; the wallpaper picked here is used on both.
+ */
 class LockEditorActivity : Activity() {
     private lateinit var faces: List<ClockFace>
+
     /** previous, current, next: built ahead so a swipe only moves views, never builds them. */
     private val pages = ArrayList<FrameLayout>()
     private lateinit var scrim: View
     private lateinit var seek: SeekBar
     private val tabs = ArrayList<TextView>()
     private val panelTabs = ArrayList<TextView>()
+    private val targets = ArrayList<TextView>()
     private val panels = ArrayList<View>()
     private var panel = 0
+    private var lastPanel = 0
     private var light = false
+    private var onHome = false
     private val glass = ArrayList<Pair<View, Int>>()
     private val blurs = HashMap<View, Drawable>()
     private val texts = ArrayList<TextView>()
     private lateinit var strip: HorizontalScrollView
     private lateinit var dock: android.view.ViewGroup
+    private lateinit var modeRow: View
+    private lateinit var tabRow: View
+    private lateinit var homeMock: HomeMock
+    private lateinit var bar: View
     private var hidden = false
     private val cells = ArrayList<FrameLayout>()
     private var large = 1f
     private var aod = 0f
     private var mode = 0
-    private var motion: ValueAnimator? = null
+    private var morph: ValueAnimator? = null
+    private var settleAnim: ValueAnimator? = null
     private var slide = 0f
     private lateinit var name: TextView
     private val dots = ArrayList<View>()
@@ -57,13 +72,13 @@ class LockEditorActivity : Activity() {
     private var color: String? = null
     private var size = 100
     private var wall = ""
-    private var home = ""
-    private var forHome = false
-    private val targets = ArrayList<TextView>()
     private lateinit var stageView: View
-    private lateinit var backdrop: android.widget.ImageView
+    private lateinit var backdrop: ImageView
+    private lateinit var fader: ImageView
+    private lateinit var wallRow: LinearLayout
     private val wallCells = ArrayList<Pair<String, View>>()
     private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val flushRun = Runnable { flush() }
 
     private val colors = listOf(null, "#FFFFFF", "#BFE3FF", "#C7B8FF", "#FFD27A", "#A8F0C6", "#FF9EB5", "#FF7A59", "#111318")
 
@@ -74,10 +89,9 @@ class LockEditorActivity : Activity() {
         if (faces.isEmpty()) return finish()
         index = (LockPrefs.int(this, PrefKeys.FACE_STYLE, ClockFaces.STYLE_BASE) - ClockFaces.STYLE_BASE).coerceIn(0, faces.lastIndex)
         color = savedInstanceState?.getString(KEY_COLOR) ?: LockPrefs.string(this, KEY_COLOR)
-        size = savedInstanceState?.getInt(KEY_SIZE) ?: LockPrefs.int(this, KEY_SIZE, 100)
-        index = savedInstanceState?.getInt(KEY_INDEX) ?: index
+        size = if (savedInstanceState?.containsKey(KEY_SIZE) == true) savedInstanceState.getInt(KEY_SIZE) else LockPrefs.int(this, KEY_SIZE, 100)
+        index = if (savedInstanceState?.containsKey(KEY_INDEX) == true) savedInstanceState.getInt(KEY_INDEX) else index
         wall = savedInstanceState?.getString("wall") ?: LockPrefs.string(this, "editor_wall") ?: ""
-        home = savedInstanceState?.getString("home") ?: LockPrefs.string(this, "editor_home") ?: ""
         // drawn over the screens page (translucent window), so there is no black frame between them
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, android.R.anim.fade_out)
@@ -86,15 +100,31 @@ class LockEditorActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
         }
-        val bar = FrameLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
-        val hints = WallpaperManager.getInstance(this).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)?.colorHints ?: 0
-        light = hints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+        // the sheet's tone follows this screen's own picture; until it is measured use the phone's lock wallpaper
+        val known = Pics.tone(wall)
+        light = if (known != null) known > 0.5f else {
+            val wm = WallpaperManager.getInstance(this)
+            val wc = wm.getWallpaperColors(WallpaperManager.FLAG_LOCK) ?: wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            ((wc?.colorHints ?: 0) and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
+        }
+
+        val barRow = FrameLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
+        bar = barRow
         val cancel = pill("Cancel", 0) { finish() }
         glass += cancel to 20
         texts += cancel
-        bar.addView(cancel, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
-        bar.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
-        root.addView(bar)
+        barRow.addView(cancel, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START))
+        // Lock screen | Home screen: what is being looked at; the wallpaper below is shared by both
+        val toggle = LinearLayout(this).apply { setPadding(dp(3), dp(3), dp(3), dp(3)) }
+        listOf("Lock", "Home").forEachIndexed { i, title ->
+            val p = pill(title, 0) { setHome(i == 1) }.apply { setPadding(dp(16), dp(7), dp(16), dp(7)) }
+            targets += p
+            toggle.addView(p)
+        }
+        glass += toggle to 22
+        barRow.addView(toggle, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL))
+        barRow.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
+        root.addView(barRow)
 
         val stageH = (resources.displayMetrics.heightPixels * 0.55f).toInt()
         val stage = object : FrameLayout(this) {
@@ -102,7 +132,7 @@ class LockEditorActivity : Activity() {
         }
         repeat(3) { i ->
             val page = FrameLayout(this)
-            val clock = ClockFaceView(this, faces[Math.floorMod(index + i - 1, faces.size)])
+            val clock = ClockFaceView(this, edited(Math.floorMod(index + i - 1, faces.size)))
             page.addView(LockscreenActivity.FitFace(this, stageH).apply { addView(clock) }, FrameLayout.LayoutParams(MATCH, stageH))
             pages += page
             stage.addView(page, FrameLayout.LayoutParams(MATCH, stageH))
@@ -111,7 +141,10 @@ class LockEditorActivity : Activity() {
         stageView = stage
         root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        name = label(15f).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(10)) }
+        name = label(15f).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(10))
+        }
         texts += name
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -119,23 +152,29 @@ class LockEditorActivity : Activity() {
         }
         glass += sheet to 30
         dock = sheet
-        sheet.translationY = dp(360).toFloat()
-        sheet.animate().translationY(0f).setStartDelay(80).setDuration(380).setInterpolator(DecelerateInterpolator(2f)).start()
         sheet.addView(name)
-        sheet.addView(segments(listOf("Large", "Small", "Always-on"), tabs) { show(it) })
+        modeRow = segments(listOf("Large", "Small", "Always-on"), tabs) { show(it) }
+        sheet.addView(modeRow)
 
         // styles: only the tiles on screen hold a clock, so 86 faces stay smooth
         val cellRow = LinearLayout(this)
         faces.indices.forEach { i ->
             val cell = FrameLayout(this).apply {
                 contentDescription = faces[i].name
-                setOnClickListener { index = i; apply() }
+                setOnClickListener {
+                    if (index != i) {
+                        index = i
+                        apply()
+                        pop()
+                    }
+                }
             }
             cells += cell
             cellRow.addView(cell, LinearLayout.LayoutParams(dp(70), dp(92)).apply { rightMargin = dp(8) })
         }
         strip = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_ALWAYS
             addView(cellRow)
             setOnScrollChangeListener { _, _, _, _, _ -> fill() }
         }
@@ -143,13 +182,20 @@ class LockEditorActivity : Activity() {
         colors.forEach { c ->
             val dot = View(this).apply {
                 contentDescription = c ?: "Original colours"
-                setOnClickListener { color = c; apply() }
+                setOnClickListener {
+                    color = c
+                    apply()
+                }
                 pressScale()
             }
             dots += dot
             row.addView(dot, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
         }
-        val swatches = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+        val swatches = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+            addView(row)
+        }
         seek = SeekBar(this).apply {
             min = 70
             max = 130
@@ -158,6 +204,7 @@ class LockEditorActivity : Activity() {
             thumbTintList = ColorStateList.valueOf(ACCENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 private var from = 100
+
                 // while dragging only scale on the GPU; rebuild the face once, on release
                 override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) {
                     if (!user) return
@@ -168,7 +215,11 @@ class LockEditorActivity : Activity() {
                     v.scaleX = p / from.toFloat()
                     v.scaleY = v.scaleX
                 }
-                override fun onStartTrackingTouch(s: SeekBar) { from = size }
+
+                override fun onStartTrackingTouch(s: SeekBar) {
+                    from = size
+                }
+
                 override fun onStopTrackingTouch(s: SeekBar) {
                     clock(1).scaleX = 1f
                     clock(1).scaleY = 1f
@@ -177,42 +228,92 @@ class LockEditorActivity : Activity() {
             })
         }
         // one panel at a time: the sheet is only as tall as what it shows
-        listOf<View>(strip, swatches, seek, wallPanel()).forEach {
+        listOf<View>(strip, swatches, seek, wallStrip()).forEach {
             panels += it
             sheet.addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12); bottomMargin = dp(10) })
         }
-        sheet.addView(segments(listOf("Style", "Colour", "Size", "Wall"), panelTabs) { panel = it
-            android.transition.TransitionManager.beginDelayedTransition(dock)
-            if (panel != 3 && forHome) {
-                forHome = false
-                pickWall(wall)
-            }
+        tabRow = segments(listOf("Style", "Colour", "Size", "Wall"), panelTabs) {
+            panel = it
+            android.transition.TransitionManager.beginDelayedTransition(dock, soft())
             paintTabs()
-        })
+        }
+        sheet.addView(tabRow)
         root.addView(sheet, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(10)) })
-        scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
-        backdrop = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
+
+        scrim = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            alpha = 0f
+        }
+        backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        fader = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0f
+        }
+        homeMock = HomeMock(this).apply {
+            alpha = 0f
+            visibility = View.GONE
+        }
         setContentView(FrameLayout(this).apply {
             addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(fader, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(scrim, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(homeMock, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
         })
-        apply()
+        // this screen's own picture is in place before the first frame (it is already decoded by the screens page)
+        showWall(wall, false)
+        apply(false)
         paintTabs()
-        root.alpha = 0f
-        root.animate().alpha(1f).setDuration(240).start()
-        pickWall(wall)
         window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
-        root.post { paintTabs(); strip.scrollTo((index - 1) * dp(78), 0); fill() }
+        enter(root, sheet)
+        root.post {
+            paintTabs()
+            strip.scrollTo((index - 1) * dp(78), 0)
+            fill()
+        }
+        // tell the screens page its card can hand over once this window has drawn
+        val top = window.decorView.viewTreeObserver
+        top.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
+                Handover.shown?.invoke()
+                Handover.shown = null
+                return true
+            }
+        })
+    }
+
+    /** The clock and wallpaper are already there; only the controls move in. */
+    private fun enter(root: View, sheet: View) {
+        stageView.alpha = 0f
+        stageView.animate().alpha(1f).setStartDelay(30).setDuration(260).setInterpolator(Motion.fluid).start()
+        bar.alpha = 0f
+        bar.translationY = -dp(18).toFloat()
+        bar.animate().alpha(1f).translationY(0f).setStartDelay(60).setDuration(360).setInterpolator(Motion.fluid).start()
+        sheet.translationY = dp(360).toFloat()
+        sheet.animate().translationY(0f).setStartDelay(40).setDuration(560).setInterpolator(Motion.spring).start()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putInt(KEY_INDEX, index)
         out.putString("wall", wall)
-        out.putString("home", home)
         out.putString(KEY_COLOR, color)
         out.putInt(KEY_SIZE, size)
+    }
+
+    override fun onDestroy() {
+        morph?.cancel()
+        settleAnim?.cancel()
+        if (::stageView.isInitialized) stageView.removeCallbacks(flushRun)
+        Handover.shown = null
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    private fun soft() = android.transition.AutoTransition().apply {
+        duration = 280
+        interpolator = Motion.fluid
     }
 
     private fun segments(titles: List<String>, into: ArrayList<TextView>, onPick: (Int) -> Unit): View {
@@ -241,7 +342,10 @@ class LockEditorActivity : Activity() {
     /** Live blur of what is behind the window (system apps); a tinted pane where that is not available. */
     private fun frost(v: View, radius: Int, dark: Boolean) {
         val tint = if (dark) 0x80101218.toInt() else 0x8CFFFFFF.toInt()
-        val edge = GradientDrawable().apply { cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0x59FFFFFF) }
+        val edge = GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), 0x59FFFFFF)
+        }
         val blur = try {
             val d = blurs[v] ?: v.rootSurfaceControl?.let { r -> r.javaClass.getMethod("createBackgroundBlurDrawable").invoke(r) as Drawable }
             d?.also {
@@ -254,68 +358,109 @@ class LockEditorActivity : Activity() {
         } catch (e: Exception) {
             null
         }
-        if (blur == null || !windowManager.isCrossWindowBlurEnabled) edge.setColor((tint and 0x00FFFFFF) or 0xD0000000.toInt())
-        v.background = if (blur != null && windowManager.isCrossWindowBlurEnabled) LayerDrawable(arrayOf(blur, edge)) else edge
+        if (blur == null || !windowManager.isCrossWindowBlurEnabled) {
+            edge.setColor((tint and 0x00FFFFFF) or 0xD0000000.toInt())
+            v.background = edge
+        } else {
+            v.background = LayerDrawable(arrayOf(blur, edge))
+        }
     }
 
-    private fun wallPanel(): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(segments(listOf("Lock screen", "Home screen"), targets) {
-            forHome = it == 1
-            paintTabs()
-            pickWall(if (forHome) home else wall)
-        })
-        box.addView(wallStrip(), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
-        return box
-    }
-
-    /** "Gallery", "Home" (no own picture), then the ROM designs. */
+    /** "+ Gallery", this screen's current picture, then the ROM designs. One picture, used by the Lock and the Home side. */
     private fun wallStrip(): View {
-        val row = LinearLayout(this)
-        fun cell(title: String, path: String?, onTap: () -> Unit) {
-            val box = FrameLayout(this).apply {
-                background = rounded(0xCC232844.toInt(), 16)
-                clipToOutline = true
-                setOnClickListener { onTap() }
-                pressScale()
-            }
-            val image = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
-            box.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
-            box.addView(label(11f).apply { text = title; setShadowLayer(6f, 0f, 1f, Color.BLACK) }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-            row.addView(box, LinearLayout.LayoutParams(dp(70), dp(92)).apply { rightMargin = dp(8) })
-            if (path != null) wallCells += path to box
-            if (!path.isNullOrEmpty()) io.execute {
-                val bitmap = picture(path, dp(140))
-                runOnUiThread { image.setImageBitmap(bitmap) }
+        wallRow = LinearLayout(this)
+        addWallCell("+ Gallery", null, -1) {
+            startActivityForResult(Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 2)
+        }
+        // the ROM folder is read off the UI thread; the cells appear when it is ready
+        io.execute {
+            val night = isNight(this)
+            val designs = WallRepo.load().mapNotNull { d -> d.file(night)?.let { (d.label ?: d.name) to it.path } }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (wall.isNotEmpty() && designs.none { it.second == wall }) addWallCell("Current", wall, 1) { pickWall(wall) }
+                designs.forEach { (title, path) -> addWallCell(title, path, -1) { pickWall(path) } }
+                markWall()
             }
         }
-        cell("+ Gallery", null) { startActivityForResult(android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 2) }
-        cell("Default", "") { pickWall("") }
-        val night = isNight(this)
-        WallRepo.load().forEach { design ->
-            design.file(night)?.let { f -> cell(design.label ?: design.name, f.path) { pickWall(f.path) } }
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+            addView(wallRow)
         }
-        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    }
+
+    private fun addWallCell(title: String, path: String?, at: Int, onTap: () -> Unit) {
+        if (path != null && wallCells.any { it.first == path }) return
+        val box = FrameLayout(this).apply {
+            background = rounded(0xCC232844.toInt(), 16)
+            clipToOutline = true
+            setOnClickListener { onTap() }
+            pressScale()
+        }
+        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        box.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
+        box.addView(label(11f).apply {
+            text = title
+            setShadowLayer(6f, 0f, 1f, Color.BLACK)
+        }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        wallRow.addView(box, if (at < 0) wallRow.childCount else at.coerceAtMost(wallRow.childCount), LinearLayout.LayoutParams(dp(70), dp(92)).apply { rightMargin = dp(8) })
+        if (path != null) {
+            wallCells += path to box
+            Pics.load(path, dp(140)) { image.setImageBitmap(it) }
+        }
+    }
+
+    private fun markWall() {
+        wallCells.forEach { (p, box) ->
+            box.foreground = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                if (p == wall) setStroke(dp(3), ACCENT)
+            }
+        }
     }
 
     private fun pickWall(path: String) {
-        if (forHome) home = path else wall = path
-        wallCells.forEach { (p, box) ->
-            box.background = rounded(0xCC232844.toInt(), 16)
-            box.foreground = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); if (p == path) setStroke(dp(3), ACCENT) }
+        wall = path
+        markWall()
+        showWall(path, true)
+    }
+
+    /** Puts the picture behind the editor: at once when it is in memory, cross-faded otherwise. */
+    private fun showWall(path: String, animate: Boolean) {
+        if (path.isEmpty()) {
+            backdrop.setImageDrawable(null)
+            return
         }
-        io.execute {
-            val bitmap = if (path.isEmpty()) null else picture(path, resources.displayMetrics.widthPixels)
-            runOnUiThread {
-                backdrop.alpha = 0f
-                backdrop.setImageBitmap(bitmap)
-                backdrop.animate().alpha(1f).setDuration(320).start()
+        val w = Pics.width(this)
+        Pics.load(path, w) { b ->
+            if (path != wall || isDestroyed) return@load
+            if (!animate || backdrop.drawable == null) {
+                backdrop.setImageBitmap(b)
+            } else {
+                fader.animate().cancel()
+                fader.setImageBitmap(b)
+                fader.alpha = 0f
+                fader.animate().alpha(1f).setDuration(320).setInterpolator(Motion.fluid).withEndAction {
+                    backdrop.setImageBitmap(b)
+                    fader.alpha = 0f
+                }.start()
+            }
+        }
+        // the glass tone follows this picture, not the phone's current one
+        Pics.measure(path) { l ->
+            if (path == wall && !isDestroyed) {
+                val now = l > 0.5f
+                if (now != light) {
+                    light = now
+                    paintTabs()
+                }
             }
         }
     }
 
     @Deprecated("Activity result without AndroidX")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data
         if (requestCode != 2 || resultCode != RESULT_OK || uri == null) return
         io.execute {
@@ -323,16 +468,16 @@ class LockEditorActivity : Activity() {
             out.parentFile?.mkdirs()
             try {
                 contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }
-                runOnUiThread { pickWall(out.path) }
+                Pics.fill(out.path, Pics.width(this))
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    addWallCell("Photo", out.path, 1) { pickWall(out.path) }
+                    pickWall(out.path)
+                }
             } catch (e: java.io.IOException) {
                 out.delete()
             }
         }
-    }
-
-    override fun onDestroy() {
-        io.shutdown()
-        super.onDestroy()
     }
 
     private fun edited(at: Int = index): ClockFace = styled(faces[at], color, size)
@@ -344,10 +489,22 @@ class LockEditorActivity : Activity() {
         clock(page).setLargeProgress(large)
         clock(page).setAodProgress(aod)
         pages[page].getChildAt(0).requestLayout()
+        pages[page].tag = null
     }
 
-    private fun apply() {
-        repeat(3) { load(it) }
+    /** Builds the faces that were left for later (the ones that are off screen). */
+    private fun flush() {
+        pages.forEachIndexed { i, p -> if (p.tag == true) load(i) }
+    }
+
+    /** The visible face is rebuilt now; its neighbours wait until the motion has stopped. */
+    private fun apply(rebuild: Boolean = true) {
+        if (rebuild) {
+            load(1)
+            listOf(0, 2).forEach { pages[it].tag = true }
+            stageView.removeCallbacks(flushRun)
+            stageView.postDelayed(flushRun, 250)
+        }
         place(0f)
         mark()
         dots.forEachIndexed { i, dot ->
@@ -362,12 +519,25 @@ class LockEditorActivity : Activity() {
         }
     }
 
+    /** A small spring when a new face is picked from the strip. */
+    private fun pop() {
+        val v = pages[1]
+        v.animate().cancel()
+        v.scaleX = 0.93f
+        v.scaleY = 0.93f
+        v.animate().scaleX(1f).scaleY(1f).setDuration(480).setInterpolator(Motion.bounce).start()
+    }
+
     private fun place(dx: Float) {
         slide = dx
         val w = resources.displayMetrics.widthPixels.toFloat()
         pages.forEachIndexed { i, p ->
-            p.translationX = (i - 1) * w + dx
-            p.alpha = (1f - abs(p.translationX) / w * 0.6f).coerceIn(0f, 1f)
+            val x = (i - 1) * w + dx
+            val t = (abs(x) / w).coerceAtMost(1f)
+            p.translationX = x
+            p.alpha = 1f - 0.6f * t
+            p.scaleX = 1f - 0.07f * t
+            p.scaleY = p.scaleX
         }
     }
 
@@ -375,41 +545,66 @@ class LockEditorActivity : Activity() {
     private fun show(to: Int) {
         mode = to
         paintTabs()
-        motion?.cancel()
+        morph?.cancel()
         val l0 = large
         val a0 = aod
         val l1 = if (to == 1) 0f else 1f
         val a1 = if (to == 2) 1f else 0f
-        motion = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 450
-            interpolator = DecelerateInterpolator(1.6f)
+        morph = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 520
+            interpolator = Motion.fluid
             addUpdateListener {
                 val t = it.animatedValue as Float
                 large = l0 + (l1 - l0) * t
                 aod = a0 + (a1 - a0) * t
-                scrim.alpha = aod
+                scrim.alpha = if (onHome) 0f else aod
                 clock(1).setLargeProgress(large)
                 clock(1).setAodProgress(aod)
             }
             start()
         }
         // the neighbours are off screen: give them the end state directly
-        listOf(0, 2).forEach { clock(it).setLargeProgress(l1); clock(it).setAodProgress(a1) }
+        listOf(0, 2).forEach {
+            clock(it).setLargeProgress(l1)
+            clock(it).setAodProgress(a1)
+        }
+    }
+
+    /** Lock side shows the clock; Home side shows the wallpaper with the icon grid. Only the wallpaper can be changed there. */
+    private fun setHome(on: Boolean) {
+        if (on == onHome) return
+        onHome = on
+        android.transition.TransitionManager.beginDelayedTransition(dock, soft())
+        if (on) {
+            lastPanel = panel
+            panel = 3
+        } else {
+            panel = lastPanel
+        }
+        modeRow.visibility = if (on) View.GONE else View.VISIBLE
+        tabRow.visibility = if (on) View.GONE else View.VISIBLE
+        stageView.animate().alpha(if (on) 0f else 1f).setStartDelay(0).setDuration(300).setInterpolator(Motion.fluid).start()
+        homeMock.animate().cancel()
+        homeMock.visibility = View.VISIBLE
+        homeMock.animate().alpha(if (on) 1f else 0f).setDuration(300).setInterpolator(Motion.fluid).withEndAction {
+            if (!onHome) homeMock.visibility = View.GONE
+        }.start()
+        scrim.animate().alpha(if (on) 0f else aod).setDuration(300).start()
+        mark()
+        paintTabs()
     }
 
     private fun paintTabs() {
-        val dark = !light || mode == 2
+        val dark = !light || (mode == 2 && !onHome)
         val ink = if (dark) Color.WHITE else 0xFF14161C.toInt()
         glass.forEach { (v, r) -> frost(v, r, dark) }
         texts.forEach { it.setTextColor(ink) }
-        listOf(tabs to mode, panelTabs to panel, targets to if (forHome) 1 else 0).forEach { (list, on) ->
+        listOf(tabs to mode, panelTabs to panel, targets to if (onHome) 1 else 0).forEach { (list, on) ->
             list.forEachIndexed { i, t ->
                 t.background = rounded(if (i == on) ACCENT else 0x00000000, 20)
                 t.setTextColor(if (i == on) Color.WHITE else ink)
             }
         }
-        // on the Home target show the Home picture alone, without the lock clock
-        stageView.visibility = if (forHome && panel == 3) View.INVISIBLE else View.VISIBLE
         panels.forEachIndexed { i, v -> v.visibility = if (i == panel) View.VISIBLE else View.GONE }
         seek.isEnabled = mode == 0
         seek.alpha = if (mode == 0) 1f else 0.35f
@@ -418,7 +613,7 @@ class LockEditorActivity : Activity() {
     }
 
     private fun mark() {
-        name.text = faces[index].name
+        name.text = if (onHome) "Home screen" else faces[index].name
         cells.forEachIndexed { i, c ->
             c.background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
@@ -428,21 +623,31 @@ class LockEditorActivity : Activity() {
         }
     }
 
-    /** The finger drags the faces; on release they settle and only the far page is rebuilt. */
+    /** The finger drags the faces; on release they spring into place and only the far page is rebuilt (after the motion). */
     private inner class Swipe : View.OnTouchListener {
         private var downX = 0f
+        private var ticked = false
         private var tracker: VelocityTracker? = null
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
+            if (onHome) return true
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    motion?.end()
+                    // stop where it is (no jump to the end), and make sure the page about to come in is built
+                    settleAnim?.cancel()
+                    flush()
                     downX = e.rawX - slide
+                    ticked = false
+                    tracker?.recycle()
                     tracker = VelocityTracker.obtain().apply { addMovement(e) }
                 }
                 MotionEvent.ACTION_MOVE -> {
                     tracker?.addMovement(e)
                     place(e.rawX - downX)
+                    if (!ticked && abs(slide) > v.width / 3f) {
+                        ticked = true
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     tracker?.computeCurrentVelocity(1000)
@@ -451,10 +656,14 @@ class LockEditorActivity : Activity() {
                     tracker = null
                     val dx = e.rawX - downX
                     val by = if (abs(dx) > v.width / 3 || abs(vx) > dp(600)) (if (dx < 0) 1 else -1) else 0
-                    if (by != 0) turn(by, dx)
-                    else if (abs(dx) < dp(8) && e.actionMasked == MotionEvent.ACTION_UP) {
+                    if (by != 0) {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        turn(by, dx)
+                    } else if (abs(dx) < dp(8) && e.actionMasked == MotionEvent.ACTION_UP) {
                         hidden = !hidden
-                        dock.animate().setStartDelay(0).translationY(if (hidden) dock.height + dp(20).toFloat() else 0f).setDuration(300).start()
+                        dock.animate().setStartDelay(0).translationY(if (hidden) dock.height + dp(20).toFloat() else 0f)
+                            .setDuration(520).setInterpolator(Motion.spring).start()
+                        bar.animate().alpha(if (hidden) 0f else 1f).setDuration(260).start()
                     }
                     settle()
                 }
@@ -468,18 +677,31 @@ class LockEditorActivity : Activity() {
         index = Math.floorMod(index + by, faces.size)
         val moved = pages.removeAt(if (by > 0) 0 else 2)
         pages.add(if (by > 0) 2 else 0, moved)
-        load(if (by > 0) 2 else 0)
+        // its new face is built once the motion is over, not in the middle of it
+        moved.tag = true
         place(dx + by * resources.displayMetrics.widthPixels)
         mark()
     }
 
+    /** Springs back to the middle; a cancelled swipe overshoots a little and returns, like a rubber band. */
     private fun settle() {
         val from = slide
-        motion?.end()
-        motion = ValueAnimator.ofFloat(from, 0f).apply {
-            duration = 280
-            interpolator = DecelerateInterpolator(1.8f)
+        settleAnim?.cancel()
+        settleAnim = ValueAnimator.ofFloat(from, 0f).apply {
+            duration = 560
+            interpolator = Motion.spring
             addUpdateListener { place(it.animatedValue as Float) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(a: android.animation.Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (!cancelled) flush()
+                }
+            })
             start()
         }
     }
@@ -487,7 +709,6 @@ class LockEditorActivity : Activity() {
     private fun save() {
         writeScreen(this, faces[index], index, color, size)
         LockPrefs.putString(this, "editor_wall", wall)
-        LockPrefs.putString(this, "editor_home", home)
         setResult(RESULT_OK)
         finish()
     }

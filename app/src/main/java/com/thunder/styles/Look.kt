@@ -14,7 +14,26 @@ internal object Motion {
 
     /** Gentle ease in/out for colour and tone changes. */
     val standard = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+
+    /** iOS style settle: arrives fast, one small overshoot (about 5 %), then rests. Used for swipes and snaps. */
+    val spring: android.view.animation.Interpolator = Spring(6.5f, 7f)
+
+    /** Livelier spring (about 17 % overshoot) for things that pop in. */
+    val bounce: android.view.animation.Interpolator = Spring(5f, 9f)
 }
+
+/** Damped spring: x(t) = 1 - e^(-zw t) (cos(wd t) + zw/wd sin(wd t)). */
+internal class Spring(private val zw: Float, private val wd: Float) : android.view.animation.Interpolator {
+    override fun getInterpolation(t: Float): Float {
+        if (t <= 0f) return 0f
+        if (t >= 1f) return 1f
+        val decay = Math.exp((-zw * t).toDouble())
+        return (1.0 - decay * (Math.cos((wd * t).toDouble()) + zw / wd * Math.sin((wd * t).toDouble()))).toFloat()
+    }
+}
+
+/** iOS rubber band: the further past the end, the more the finger has to pull. [d] is the most it can stretch. */
+internal fun rubber(x: Float, d: Float = 0.6f): Float = (1f - 1f / (x * 0.55f / d + 1f)) * d
 
 /**
  * Colours of the content that sits on frosted glass.
