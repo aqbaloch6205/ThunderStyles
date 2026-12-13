@@ -78,16 +78,17 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
         }
         val hw = (20 + 9 * lens) * d
         val hh = (12 + 8 * lens) * d
-        val alpha = (255 * (1 - 0.85f * lens)).toInt().coerceIn(0, 255)
+        // clear glass at rest too: a faint sheen, the track is refracted through it
+        val alpha = (70 * (1 - 0.5f * lens)).toInt().coerceIn(0, 255)
         val knob = RectF(x - hw, y - hh, x + hw, y + hh)
         canvas.save()
-        if (lens > 0f) glassLens.cut(canvas, knob)
+        glassLens.cut(canvas, knob)
         track(canvas)
         canvas.restore()
-        if (lens > 0f) glassLens.draw(canvas, knob, track)
+        glassLens.draw(canvas, knob, track)
         p.style = Paint.Style.FILL
         p.color = Color.argb(alpha, 255, 255, 255)
-        p.setShadowLayer(5 * d, 0f, 2 * d, 0x66000000)
+        p.setShadowLayer(5 * d, 0f, 2 * d, 0x22000000)
         canvas.drawRoundRect(knob, hh, hh, p)
         p.clearShadowLayer()
         canvas.glass(knob, p, Color.argb(alpha, 255, 255, 255), d)
@@ -137,13 +138,14 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
                 // swells quickly, holds while travelling, settles back at the end
                 val tc = t.coerceIn(0f, 1f)
                 bulge = maxOf(b0 * (1f - tc), kotlin.math.sin(Math.PI * tc).toFloat().coerceIn(0f, 1f))
+                updateScales()
                 invalidate()
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
                 override fun onAnimationEnd(a: android.animation.Animator) {
-                    if (!cancelled) { bulge = 0f; stretch = 0f; invalidate() }
+                    if (!cancelled) { bulge = 0f; stretch = 0f; updateScales(); invalidate() }
                 }
             })
             start()
@@ -181,9 +183,8 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
             canvas.drawRoundRect(pill, pill.height() / 2, pill.height() / 2, p)
         }
         glassLens.draw(canvas, pill) { c ->
-            c.drawColor(0x2AFFFFFF)
-            // what is under the bubble is magnified a little, like looking through a drop of glass
-            val zoom = 1f + 0.14f * bulge
+            // no tint at all: the track shows through, only icons / text are magnified, like looking through a drop of glass
+            val zoom = 1f + 0.18f * bulge
             c.scale(zoom, zoom, pill.centerX(), pill.centerY())
             for (i in 0 until childCount) {
                 val t = getChildAt(i) as android.widget.TextView
@@ -197,7 +198,20 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
                 c.drawText(t.text.toString(), t.left + t.width / 2f, t.top + t.height / 2f - (text.ascent() + text.descent()) / 2, text)
             }
         }
+        p.style = Paint.Style.FILL
+        p.shader = LinearGradient(0f, pill.top, 0f, pill.bottom, intArrayOf(0x44FFFFFF, 0x0CFFFFFF, 0x1EFFFFFF), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(pill, pill.height() / 2, pill.height() / 2, p)
+        p.shader = null
         canvas.glass(pill, p, 0, d)
+    }
+
+    /** The items the bubble passes over swell a little, so the whole row feels alive. */
+    private fun updateScales() {
+        for (i in 0 until childCount) {
+            val prox = (1f - abs(pos - i)).coerceIn(0f, 1f)
+            val s = 1f + 0.16f * bulge * prox
+            getChildAt(i).apply { scaleX = s; scaleY = s }
+        }
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
@@ -210,7 +224,7 @@ internal class GlassSegments(ctx: Context) : LinearLayout(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val at = (e.x / width * childCount - 0.5f).coerceIn(0f, childCount - 1f)
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> { dragging = true; anim?.cancel(); pos = at; stretch = 0.15f; bulge += (1f - bulge) * 0.3f; invalidate() }
+            MotionEvent.ACTION_MOVE -> { dragging = true; anim?.cancel(); pos = at; stretch = 0.15f; bulge += (1f - bulge) * 0.3f; updateScales(); invalidate() }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val i = at.roundToInt()
                 dragging = false

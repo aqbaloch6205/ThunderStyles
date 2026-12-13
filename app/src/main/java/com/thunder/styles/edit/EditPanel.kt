@@ -70,11 +70,23 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private val top = row()
     private val selectionBlock = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val textBlock = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    // the settings of the selected item, one category at a time
+    private fun page() = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val partsBlock = page()
+    private val colourBlock = page()
+    private val styleBlock = page()
+    private val sizeBlock = page()
+    private val textPage = page()
+    private val blocks = listOf(partsBlock, colourBlock, styleBlock, sizeBlock, textPage)
+    private val categoryRow = com.thunder.styles.GlassSegments(ctx)
+    private val categoryTabs = ArrayList<TextView>()
+    private var category = 0
+    private val noText = label("This item has no text settings.", 14f).apply { setPadding(ctx.dp(2), ctx.dp(16), 0, 0) }
     private val actions = row()
     private val dots = row()
     private val looks = row()
     private val fonts = row()
-    private val hint = label("Tap the clock to change it. Drag to move, pull the corner to resize.", 14f)
+    private val hint = label("Tap the clock to change it. Drag to move; resize with the corner knob or the Size slider.", 14f)
 
     private lateinit var undoChip: TextView
     private lateinit var redoChip: TextView
@@ -82,7 +94,6 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private lateinit var ungroupChip: TextView
     private lateinit var textChip: TextView
     private val effectChips = ArrayList<Pair<FaceTextEffect, TextView>>()
-    private val alignChips = ArrayList<Pair<FaceAlign, TextView>>()
     private val dotViews = ArrayList<Pair<String, View>>()
     private val fontChips = ArrayList<Pair<String, TextView>>()
     private lateinit var scale: SeekBar
@@ -90,8 +101,6 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private lateinit var opacity: SeekBar
     private lateinit var rotation: SeekBar
     private val geometry = ArrayList<Triple<SeekBar, TextView, StyleKey>>()
-    private val advanced = ArrayList<View>()
-    private var more = false
     private val parts = row()
     private val hsv = FloatArray(3)
     private lateinit var pickers: List<com.thunder.styles.GlassSlider>
@@ -122,15 +131,28 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         column.addView(top.second)
         column.addView(hint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(8) })
 
+        // ---- Parts: pick a part, stack order, ungroup, delete, nudge ----
+        partsBlock.addView(section("Parts"))
+        partsBlock.addView(parts.second)
         actions.first.apply {
             addView(chip("Bring forward") { s.order(1) })
             addView(chip("Send back") { s.order(-1) })
             ungroupChip = chip("Ungroup") { s.doUngroup() }.also { addView(it) }
             addView(chip("Delete") { s.doRemove() })
         }
-        selectionBlock.addView(actions.second, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
+        partsBlock.addView(section("Order"))
+        partsBlock.addView(actions.second)
+        val nudge = row()
+        listOf(Triple("←", -1, 0), Triple("→", 1, 0), Triple("↑", 0, -1), Triple("↓", 0, 1)).forEach { (t, x, y) ->
+            nudge.first.addView(chip(t) {
+                host.session.commit(host.session.moved(host.session.face, key(), large, x * 0.005f, y * 0.005f))
+                host.edited()
+            })
+        }
+        partsBlock.addView(section("Position"))
+        partsBlock.addView(nudge.second)
 
-        // colour
+        // ---- Colour ----
         colors.forEach { c ->
             val dot = View(ctx).apply {
                 setOnClickListener { recolor(c) }
@@ -139,8 +161,8 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             dotViews += c to dot
             dots.first.addView(dot, LinearLayout.LayoutParams(ctx.dp(34), ctx.dp(34)).apply { rightMargin = ctx.dp(8) })
         }
-        selectionBlock.addView(section("Colour"))
-        selectionBlock.addView(dots.second)
+        colourBlock.addView(section("Colour"))
+        colourBlock.addView(dots.second)
 
         // custom colour: hue, saturation, brightness, each track showing what it will give
         fun picker(title: String, max: Int, index: Int): com.thunder.styles.GlassSlider {
@@ -151,94 +173,91 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
                 text.text = v.toString()
                 host.session.withColor(base, key(), host.scope, String.format("#%06X", Color.HSVToColor(hsv) and 0xFFFFFF))
             }
-            selectionBlock.addView(made.first)
+            colourBlock.addView(made.first)
             return made.second as com.thunder.styles.GlassSlider
         }
         pickers = listOf(picker("Tint", 360, 0), picker("Strength of colour", 100, 1), picker("Brightness", 100, 2))
 
-        // effect + align
+        // ---- Style: effect, glass, opacity (alignment is on the stage, under the selected item) ----
         FaceTextEffect.entries.forEach { e ->
             val c = chip(e.name.lowercase().replaceFirstChar { it.uppercase() }) { effect(e) }
             effectChips += e to c
             looks.first.addView(c)
         }
-        FaceAlign.entries.forEach { a ->
-            val c = chip(a.name.lowercase().replaceFirstChar { it.uppercase() }) { align(a) }
-            alignChips += a to c
-            looks.first.addView(c)
-        }
-        selectionBlock.addView(section("Style"))
-        selectionBlock.addView(looks.second)
+        styleBlock.addView(section("Effect"))
+        styleBlock.addView(looks.second)
 
         val glassText = label("", 12f)
         val glassMade = slider("Glass amount", glassText, 0, 100, 50) { base, v -> host.session.write(base, key(), host.scope, StyleKey.EFFECT_TINT, v / 100f) }
         glassRow = glassMade.first
         glassBar = glassMade.second
         this.glassText = glassText
-        selectionBlock.addView(glassRow)
+        styleBlock.addView(glassRow)
+        opacity = slider("Opacity", opacityText, 0, 100, 100) { base, v -> host.session.write(base, key(), host.scope, StyleKey.OPACITY, v / 100f) }.also { styleBlock.addView(it.first) }.second
 
-        // every part of the face, so date, time and the rest can be picked one by one
-        selectionBlock.addView(section("Parts"), 0)
-        selectionBlock.addView(parts.second, 1)
-
-        scale = slider("Size", scaleText, 40, 250, 100) { base, v -> host.session.scaled(base, key(), large, v / 100f) }.also { selectionBlock.addView(it.first) }.second
-        rotation = slider("Rotation", rotationText, -180, 180, 0) { base, v -> host.session.write(base, key(), host.scope, StyleKey.ROTATION, v.toFloat()) }.also { selectionBlock.addView(it.first) }.second
-        opacity = slider("Opacity", opacityText, 0, 100, 100) { base, v -> host.session.write(base, key(), host.scope, StyleKey.OPACITY, v / 100f) }.also { selectionBlock.addView(it.first) }.second
-
-        // geometry
+        // geometry sliders (title, style key) land in the block they belong to
         fun geo(into: LinearLayout, title: String, style: StyleKey, min: Int, max: Int, start: Int, value: (Int) -> Float) {
             val text = label("", 12f)
             val made = slider(title, text, min, max, start) { base, v -> host.session.write(base, key(), host.scope, style, value(v)) }
             into.addView(made.first)
-            advanced += made.first
             geometry += Triple(made.second, text, style)
         }
-        geo(selectionBlock, "Stretch width %", StyleKey.STRETCH_X, 50, 200, 100) { it / 100f }
-        geo(selectionBlock, "Stretch height %", StyleKey.STRETCH, 50, 200, 100) { it / 100f }
-        geo(selectionBlock, "Tilt X", StyleKey.TILT_X, -45, 45, 0) { it.toFloat() }
-        geo(selectionBlock, "Tilt Y", StyleKey.TILT_Y, -45, 45, 0) { it.toFloat() }
+
+        // ---- Size: scale, rotation, stretch, tilt ----
+        scale = slider("Size", scaleText, 40, 250, 100) { base, v -> host.session.scaled(base, key(), large, v / 100f) }.also { sizeBlock.addView(it.first) }.second
+        rotation = slider("Rotation", rotationText, -180, 180, 0) { base, v -> host.session.write(base, key(), host.scope, StyleKey.ROTATION, v.toFloat()) }.also { sizeBlock.addView(it.first) }.second
+        geo(sizeBlock, "Stretch width %", StyleKey.STRETCH_X, 50, 200, 100) { it / 100f }
+        geo(sizeBlock, "Stretch height %", StyleKey.STRETCH, 50, 200, 100) { it / 100f }
+        geo(sizeBlock, "Tilt X", StyleKey.TILT_X, -45, 45, 0) { it.toFloat() }
+        geo(sizeBlock, "Tilt Y", StyleKey.TILT_Y, -45, 45, 0) { it.toFloat() }
+
+        // ---- Text: only for items that have text ----
+        textChip = chip("Edit text") { editText() }
+        textBlock.addView(textChip.let { row().also { r -> r.first.addView(textChip) }.second })
+        textBlock.addView(section("Font"))
+        textBlock.addView(fonts.second)
+        weight = slider("Weight", weightText, 100, 900, 500) { base, v -> host.session.write(base, key(), host.scope, StyleKey.WEIGHT, v.toFloat()) }.also { textBlock.addView(it.first) }.second
         geo(textBlock, "Letter spacing", StyleKey.TRACKING, -20, 50, 0) { it / 100f }
         geo(textBlock, "Line height %", StyleKey.LINE_HEIGHT, 60, 160, 100) { it / 100f }
         geo(textBlock, "Font width %", StyleKey.WIDTH, 50, 200, 100) { host.session.read(key(), host.scope, StyleKey.WIDTH) * it / 100f }
         geo(textBlock, "Font height %", StyleKey.HEIGHT, 50, 200, 100) { host.session.read(key(), host.scope, StyleKey.HEIGHT) * it / 100f }
-        val nudge = row()
-        listOf(Triple("←", -1, 0), Triple("→", 1, 0), Triple("↑", 0, -1), Triple("↓", 0, 1)).forEach { (t, x, y) ->
-            nudge.first.addView(chip(t) {
-                host.session.commit(host.session.moved(host.session.face, key(), large, x * 0.005f, y * 0.005f))
-                host.edited()
-            })
-        }
-        val position = section("Position")
-        selectionBlock.addView(position)
-        selectionBlock.addView(nudge.second)
-        advanced += listOf(position, nudge.second)
+        textPage.addView(textBlock)
+        textPage.addView(noText)
 
-        // text only
-        textChip = chip("Edit text") { editText() }
-        textBlock.addView(textChip.let { row().also { r -> r.first.addView(textChip) }.second })
-        weight = slider("Weight", weightText, 100, 900, 500) { base, v -> host.session.write(base, key(), host.scope, StyleKey.WEIGHT, v.toFloat()) }.also { textBlock.addView(it.first) }.second
-        textBlock.addView(section("Font"))
-        textBlock.addView(fonts.second)
-        selectionBlock.addView(textBlock)
-        column.addView(selectionBlock)
-        listOf(rotation, opacity, weight).forEach { advanced += it.parent as View }
-        advanced += groupChip
-        advanced.forEach { it.visibility = View.GONE }
-        lateinit var toggle: TextView
-        toggle = chip("More options") {
-            android.transition.TransitionManager.beginDelayedTransition(column)
-            more = !more
-            advanced.forEach { it.visibility = if (more) View.VISIBLE else View.GONE }
-            toggle.text = if (more) "Fewer options" else "More options"
+        // ---- category switcher (the same gliding glass as the rest of the editor) ----
+        listOf("Parts", "Colour", "Style", "Size", "Text").forEachIndexed { i, title ->
+            val tab = TextView(ctx).apply {
+                text = title
+                textSize = 13f
+                isSingleLine = true
+                gravity = Gravity.CENTER
+                setPadding(ctx.dp(2), ctx.dp(9), ctx.dp(2), ctx.dp(9))
+                setOnClickListener { show(i) }
+                pressScale()
+            }
+            categoryTabs += tab
+            categoryRow.addView(tab, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        column.addView(toggle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(14) })
+        selectionBlock.addView(categoryRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
+        blocks.forEach { selectionBlock.addView(it) }
+        column.addView(selectionBlock)
 
         view = ScrollView(ctx).apply {
             isVerticalScrollBarEnabled = false
             addView(column, ViewGroup.LayoutParams(-1, -2))
         }
         buildFonts()
+        show(0)
         refresh()
+    }
+
+    /** Opens one category of the selected item's settings. */
+    private fun show(i: Int) {
+        if (i != category) android.transition.TransitionManager.beginDelayedTransition(column)
+        category = i
+        blocks.forEachIndexed { k, b -> b.visibility = if (k == i) View.VISIBLE else View.GONE }
+        categoryRow.select(i)
+        paint()
     }
 
     private fun spectra() {
@@ -262,13 +281,14 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             host.grouping -> "Pick items"
             else -> "Group"
         }
-        hint.text = if (host.grouping) "Tap the items to group, then tap Group." else "Tap the clock to change it. Drag to move, pull the corner to resize."
+        hint.text = if (host.grouping) "Tap the items to group, then tap Group." else "Tap the clock to change it. Drag to move; resize with the corner knob or the Size slider."
         hint.visibility = if (key == null || host.grouping) View.VISIBLE else View.GONE
         selectionBlock.visibility = if (key == null || host.grouping) View.GONE else View.VISIBLE
         if (key != null) {
             ungroupChip.visibility = if (s.isGroup(key)) View.VISIBLE else View.GONE
             val text = s.fontOf(key) != null
             textBlock.visibility = if (text) View.VISIBLE else View.GONE
+            noText.visibility = if (text) View.GONE else View.VISIBLE
             textChip.visibility = if (s.textOf(key) != null) View.VISIBLE else View.GONE
             Color.colorToHSV(runCatching { Color.parseColor(s.color(key, host.scope)) }.getOrDefault(Color.WHITE), hsv)
             pickers.forEachIndexed { i, bar -> bar.progress = (if (i == 0) hsv[0] else hsv[i] * 100).toInt(); bar.invalidate() }
@@ -317,6 +337,7 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         val s = host.session
         val key = host.selected
         val chipFill = if (dark) 0x26FFFFFF else 0x1A000000
+        categoryTabs.forEachIndexed { i, t -> t.setTextColor(if (i == category) Color.WHITE else ink) }
         chips.forEach { it.setTextColor(ink); it.background = com.thunder.styles.glassButton(chipFill, ctx.resources.displayMetrics.density) }
         labels.forEach { it.setTextColor(ink and 0x00FFFFFF or 0xB3000000.toInt()) }
         val tint = ColorStateList.valueOf(ACCENT)
@@ -334,8 +355,6 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         }
         val effect = s.effect(key, host.scope)
         effectChips.forEach { (e, c) -> mark(c, e == effect) }
-        val align = s.align(key, large)
-        alignChips.forEach { (a, c) -> mark(c, a == align) }
         val font = s.fontOf(key).orEmpty()
         fontChips.forEach { (f, c) -> mark(c, font.substringBefore('?') == f) }
     }

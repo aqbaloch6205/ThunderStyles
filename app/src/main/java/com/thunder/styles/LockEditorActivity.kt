@@ -68,6 +68,9 @@ class LockEditorActivity : Activity() {
     private val texts = ArrayList<TextView>()
     private lateinit var strip: HorizontalScrollView
     private lateinit var dock: android.view.ViewGroup
+    /** Left / centre / right of the selected item, floating under it on the stage; the glass pill marks the current one. */
+    private lateinit var alignBar: GlassSegments
+    private val alignTabs = ArrayList<TextView>()
     private lateinit var modeRow: View
     private lateinit var tabRow: View
     private lateinit var homeMock: HomeMock
@@ -448,12 +451,29 @@ class LockEditorActivity : Activity() {
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) rootGesture = false
             consumed
         }
+        alignBar = GlassSegments(this).apply { visibility = View.GONE }
+        com.thunder.lock.domain.model.FaceAlign.entries.forEachIndexed { i, a ->
+            val tab = TextView(this).apply {
+                contentDescription = a.name
+                isSingleLine = true
+                gravity = android.view.Gravity.CENTER
+                setCompoundDrawables(null, TabIcon(5 + i, resources.displayMetrics.density), null, null)
+                includeFontPadding = false
+                compoundDrawablePadding = -lineHeight
+                setPadding(dp(2), dp(11), dp(2), dp(11))
+                setOnClickListener { pickAlign(a) }
+                pressScale()
+            }
+            alignTabs += tab
+            alignBar.addView(tab, LinearLayout.LayoutParams(dp(54), WRAP))
+        }
         setContentView(FrameLayout(this).apply {
             addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(fader, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(scrim, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(homeMock, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(alignBar, FrameLayout.LayoutParams(WRAP, WRAP))
         })
         // the clock's blur and glass sample the same picture the lock screen shows behind it
         stageView.viewTreeObserver.addOnPreDrawListener { placeLikeLock(); feedBackdrop(); true }
@@ -880,7 +900,7 @@ class LockEditorActivity : Activity() {
         stageView.pivotX = stageView.width / 2f
         stageView.pivotY = 0f
         stageView.animate().scaleX(s).scaleY(s).setStartDelay(0).setDuration(420).setInterpolator(Motion.spring)
-            .withEndAction { overlay.invalidate() }.start()
+            .withEndAction { overlay.invalidate(); overlay.post { placeAlign() } }.start()
     }
 
     private fun syncOverlay() {
@@ -888,7 +908,7 @@ class LockEditorActivity : Activity() {
         val clk = clock(1)
         val showing = panel == PANEL_EDIT && !onHome
         overlay.visibility = if (showing) View.VISIBLE else View.GONE
-        if (!showing) { fitStage(); return }
+        if (!showing) { alignBar.visibility = View.GONE; fitStage(); return }
         overlay.clock = clk
         clk.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -899,10 +919,56 @@ class LockEditorActivity : Activity() {
                 overlay.guideX = null
                 overlay.guideY = null
                 fitStage()
+                overlay.post { placeAlign() }
                 return true
             }
         })
         clk.invalidate()
+    }
+
+    private fun pickAlign(a: com.thunder.lock.domain.model.FaceAlign) {
+        val key = selectedKey ?: return
+        session.commit(session.withAlign(key, mode != 1, a))
+        afterEdit()
+        editPanel.refresh()
+        syncOverlay()
+    }
+
+    /** Puts the align pill under the selected item (above it when there is no room), marking the current alignment. */
+    private fun placeAlign() {
+        if (!::alignBar.isInitialized || !::overlay.isInitialized) return
+        val key = selectedKey
+        val align = key?.let { session.align(it, mode != 1) }
+        val box = overlay.box
+        if (panel != PANEL_EDIT || onHome || groupMode || key == null || align == null || box == null || dragKey != null && dragMoved) {
+            alignBar.visibility = View.GONE
+            return
+        }
+        val dark = !light || (mode == 2 && !onHome)
+        val ink = if (dark) Color.WHITE else 0xFF14161C.toInt()
+        alignTabs.forEachIndexed { i, t -> (t.compoundDrawables[1] as? TabIcon)?.color(if (i == align.ordinal) Color.WHITE else ink) }
+        alignBar.select(align.ordinal)
+        alignBar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val w = alignBar.measuredWidth.toFloat()
+        val h = alignBar.measuredHeight.toFloat()
+        val sc = (overlay.parent as View).scaleX
+        val o = IntArray(2)
+        val outer = IntArray(2)
+        val dockAt = IntArray(2)
+        val barAt = IntArray(2)
+        overlay.getLocationOnScreen(o)
+        (alignBar.parent as View).getLocationOnScreen(outer)
+        dock.getLocationOnScreen(dockAt)
+        bar.getLocationOnScreen(barAt)
+        val cx = o[0] + (box.left + box.right) / 2f * sc - outer[0]
+        var y = o[1] + box.bottom * sc - outer[1] + dp(14)
+        val limit = dockAt[1] - outer[1] - dp(10)
+        if (y + h > limit) y = o[1] + box.top * sc - outer[1] - h - dp(14)
+        y = y.coerceIn((barAt[1] + bar.height - outer[1] + dp(6)).toFloat(), (limit - h).coerceAtLeast(0f))
+        alignBar.x = (cx - w / 2f).coerceIn(dp(8).toFloat(), ((alignBar.parent as View).width - w - dp(8)).coerceAtLeast(dp(8).toFloat()))
+        alignBar.y = y
+        alignBar.visibility = View.VISIBLE
+        alignBar.bringToFront()
     }
 
     private fun unionOf(rects: Map<String, android.graphics.RectF>, key: String): android.graphics.RectF? {
@@ -986,6 +1052,7 @@ class LockEditorActivity : Activity() {
                 if (!dragMoved && Math.hypot((e.rawX - dragX).toDouble(), (e.rawY - dragY).toDouble()) < dp(6)) return true
                 if (!dragMoved) {
                     dragMoved = true
+                    alignBar.visibility = View.GONE
                     stageView.parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (resizing > 0f) {

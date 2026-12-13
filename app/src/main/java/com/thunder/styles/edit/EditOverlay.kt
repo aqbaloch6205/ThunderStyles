@@ -48,7 +48,7 @@ internal class EditOverlay(ctx: Context) : View(ctx) {
     var box: RectF? = null
         private set
 
-    /** 1 = resize corner, 2 = remove button, 0 = neither. */
+    /** 1 = resize knob (the arc on the bottom-right corner), 2 = remove button, 0 = neither: edges and body only move. */
     fun handleAt(rawX: Float, rawY: Float): Int {
         val b = box ?: return 0
         val at = IntArray(2)
@@ -56,10 +56,11 @@ internal class EditOverlay(ctx: Context) : View(ctx) {
         val s = (parent as View).scaleX
         val x = (rawX - at[0]) / s
         val y = (rawY - at[1]) / s
-        // grab zone shrinks with the item so the body of a small item always stays a drag (move only) area
-        val r = (context.dp(28) / s).coerceAtMost(0.3f * minOf(b.width(), b.height())).coerceAtLeast(context.dp(16) / s)
+        val d = context.dp(1).toFloat()
+        // only the knob itself grabs; the zone shrinks with the item so the body of a small item stays a drag area
+        val r = (context.dp(18) / s).coerceAtMost(0.3f * minOf(b.width(), b.height())).coerceAtLeast(context.dp(12) / s)
         return when {
-            kotlin.math.hypot(x - b.right, y - b.bottom) < r -> 1
+            kotlin.math.hypot(x - (b.right - 4 * d), y - (b.bottom - 4 * d)) < r -> 1
             kotlin.math.hypot(x - b.right, y - b.top) < r -> 2
             else -> 0
         }
