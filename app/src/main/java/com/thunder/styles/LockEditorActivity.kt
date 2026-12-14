@@ -256,6 +256,7 @@ class LockEditorActivity : Activity() {
         glass += toggle to 22
         barRow.addView(toggle, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL))
         barRow.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
+        barRow.translationZ = dp(8).toFloat()
         root.addView(barRow)
 
         // ---- edit screen top bar, as in the XMorphClock editor ----
@@ -306,6 +307,7 @@ class LockEditorActivity : Activity() {
             addView(fullscreenButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
             addView(saveButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.CENTER_VERTICAL))
+        editRow.translationZ = dp(8).toFloat()
         editBar = editRow
         root.addView(editRow)
 
@@ -694,10 +696,15 @@ class LockEditorActivity : Activity() {
 
     /** Same as XMorph's editor canvas: hand each clock the wallpaper and where it sits relative to the clock. */
     private fun placeLikeLock() {
-        val frame = LockFrameReceiver.frame(this, mode != 1) ?: return
+        // the real frame when the lock screen has reported one; otherwise where this ROM's lock puts the clock
+        // (left / width as in XMorph's default, top just under the status bar), so the editor never centres it
+        val frame = LockFrameReceiver.frame(this, mode != 1)
+            ?: com.thunder.lock.domain.model.ClockFrame(left = 0.06f, top = if (mode != 1) 0.045f else 0.04f, width = 0.88f)
         val screen = windowManager.maximumWindowMetrics.bounds
         val stageAt = IntArray(2)
         stageView.getLocationOnScreen(stageAt)
+        // the stage's own resting top: the slide-down used in edit mode must not feed back into the clock's place
+        stageAt[1] -= stageView.translationY.toInt()
         for (i in 0..2) {
             val clk = clock(i)
             val box = clk.parent as LockscreenActivity.FitFace
@@ -926,6 +933,7 @@ class LockEditorActivity : Activity() {
     private fun fitStage(sheetY: Float = if (sheetDown) (dock.height - dp(110)).coerceAtLeast(0).toFloat() else 0f) {
         if (dragKey != null) return
         var s = 1f
+        var drop = 0f
         if (panel == PANEL_EDIT && !onHome) {
             val a = IntArray(2)
             val b = IntArray(2)
@@ -934,12 +942,16 @@ class LockEditorActivity : Activity() {
             val clk = clock(1)
             val bottom = clk.layerRects().values.maxOfOrNull { it.bottom } ?: return
             val room = b[1] - dock.translationY + sheetY - a[1] - dp(20)
-            s = (room / (bottom + clk.top + clk.translationY)).coerceIn(0.4f, 1f)
+            // the clock sits where the lock screen puts it, which can be above the stage (under the top bar):
+            // scale the whole picture and push it down by that much, so it is a smaller copy of the real lock screen
+            val above = (clk.top + clk.translationY).coerceAtMost(0f)
+            s = (room / (bottom + clk.top + clk.translationY - above)).coerceIn(0.4f, 1f)
+            drop = -above * s
         }
         (stageView as ViewGroup).clipChildren = false
         stageView.pivotX = stageView.width / 2f
         stageView.pivotY = 0f
-        stageView.animate().scaleX(s).scaleY(s).setStartDelay(0).setDuration(420).setInterpolator(Motion.spring)
+        stageView.animate().scaleX(s).scaleY(s).translationY(drop).setStartDelay(0).setDuration(420).setInterpolator(Motion.spring)
             .withEndAction { overlay.invalidate() }.start()
     }
 
