@@ -1,4 +1,4 @@
-package com.thunder.styles.edit
+package com.thunder.styles
 
 import android.content.Context
 import com.thunder.lock.data.mapper.CalendarJsonMapper
@@ -10,13 +10,9 @@ import com.thunder.lock.domain.model.CalendarEvent
 import com.thunder.lock.domain.model.FaceData
 import com.thunder.lock.domain.model.HourlyPoint
 import com.thunder.lock.domain.model.WeatherSnapshot
-import com.thunder.styles.LockPrefs
 
-/**
- * What the editor's preview shows inside weather / media / battery elements: the real feed when it exists
- * (weather, calendar, steps are written by `feed`), otherwise sample values so every element is visible.
- */
-internal object EditorData {
+/** Data the screen cards show inside weather / media / battery elements: the real feed when present, else samples. */
+internal object CardData {
 
     fun build(c: Context): FaceData {
         val now = System.currentTimeMillis()

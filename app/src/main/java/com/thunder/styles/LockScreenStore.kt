@@ -7,7 +7,6 @@ import com.thunder.lock.data.source.PrefKeys
 import com.thunder.lock.domain.editor.FaceEditor
 import com.thunder.lock.domain.model.ClockFace
 import com.thunder.lock.domain.model.EditScope
-import com.thunder.styles.edit.CustomScreen
 
 internal fun styled(preset: ClockFace, color: String?, size: Int): ClockFace {
     var face = preset
@@ -22,14 +21,20 @@ internal fun styled(preset: ClockFace, color: String?, size: Int): ClockFace {
 
 /**
  * Writes one screen into the settings the lock screen engine reads. A screen whose clock was edited carries [custom]
- * (see [CustomScreen]): its composed face is what the engine draws, and the parts stay in `editor_custom` for the editor.
+ * (its composed face is what the engine draws, and the parts go back to Thunder Lock Styles.)
  */
 internal fun writeScreen(c: Context, preset: ClockFace, index: Int, color: String?, size: Int, custom: String? = null) {
     LockPrefs.putBool(c, PrefKeys.CLOCK_ENABLED, true)
     LockPrefs.putInt(c, PrefKeys.FACE_STYLE, ClockFaces.styleOf(index))
     LockPrefs.putInt(c, "editor_size", size)
     if (color != null) LockPrefs.putString(c, "editor_color", color) else LockPrefs.remove(c, "editor_color")
-    val face = CustomScreen.face(custom)
+    val face = ScreenFace.face(custom)
+    // older screens (preset / Styles editor) are sent in the same shape, so every screen reaches the engine
+    val json = ClockFaceJsonMapper.toJson(face ?: styled(preset, color, size))
+    val screen = if (face != null) org.json.JSONObject(custom!!) else org.json.JSONObject()
+        .put("face", json).put("clock", json).put("composition", "").put("widgets", org.json.JSONObject())
+    if (!screen.has("style")) screen.put("style", ClockFaces.styleOf(index))
+    LockStylesBridge.apply(c, screen.toString())
     if (custom != null && face != null) {
         LockPrefs.putString(c, "editor_custom", custom)
         LockPrefs.putString(c, PrefKeys.FACE_JSON, ClockFaceJsonMapper.toJson(face))

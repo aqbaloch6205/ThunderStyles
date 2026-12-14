@@ -29,6 +29,7 @@
 
     <!-- Live page: lets the app list installed live wallpapers (package com.thunder.live.*) -->
     <queries>
+        <package android:name="com.thunder.lockstyles" />
         <intent>
             <action android:name="android.service.wallpaper.WallpaperService" />
         </intent>
@@ -81,17 +82,7 @@
             android:theme="@style/Theme.Styles.Screens" />
 
         <activity
-            android:name=".LockEditorActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Styles.Overlay" />
-
-        <activity
             android:name=".WeatherSettingsActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Styles" />
-
-        <activity
-            android:name=".LockscreenActivity"
             android:exported="false"
             android:theme="@style/Theme.Styles" />
 

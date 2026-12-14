@@ -143,8 +143,3 @@ internal object WallApply {
         }
     }
 }
-
-/** The screens page hands over to the editor: the editor says when its first frame is up. */
-internal object Handover {
-    var shown: (() -> Unit)? = null
-}

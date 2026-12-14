@@ -147,36 +147,11 @@ privapp-permissions xml: see "ROM: privapp permission" above (needed for live ap
 `adb logcat -s ThunderStyles`
 
 ## Lock screen
-The preview and category chips stay fixed at the top; faces (3 per row) and behaviour settings scroll below.
-Page `LockscreenActivity`: master switch ("Thunder lock screen"), a live preview (Large clock / Small clock / Always-on),
-behaviour switches (burn-in protection, dynamic clock, instant reveal) and a gallery of the 86 clock faces
-(`assets/clock_faces/*.json`, grouped by category, drawn by the engine's own `ClockFaceView`). A tap on a face saves it.
+`LockScreensActivity` keeps the saved screens. **Customise** / **+** open the editor in Thunder Lock Styles
+(`com.thunder.lockstyles`); `LockStylesBridge` sends a screen there and reads it back.
 
-How it reaches the lock screen (engine = `ThunderLockEngine` dex in framework.jar, hooks in SystemUI):
-- Settings live in `LockPrefs` (SharedPreferences mirror `xmorph_remote`) and are served by `LockPrefsProvider`
-  (`content://com.thunder.styles.lockprefs`, protected by `STATUS_BAR_SERVICE`, so only SystemUI can read it).
-  Every write notifies `.../changed`, SystemUI re-reads the changed key and the lock screen follows live.
-- The engine and the face model are the same sources as the dex (`com.thunder.lock.engine / domain / data`), copied in;
-  keep them in sync with ThunderLockEngine when it changes.
-- Phrases for data tiles (`data_*`, `fuzzy_*`, `words_*` in `strings.xml`) are read by SystemUI by name.
-- Bundled fonts are read from the ROM folder `/system/product/fonts/ThunderClock`, not from the APK.
-- Keys written (all in `PrefKeys`): `clock_enabled`, `face_style` (2000 + index of the face), `face_json` (cleared when a
-  preset is picked), `burn_in_protection`, `dynamic_clock`, `instant_reveal`.
-
-### Saved screens and the editor (v6.20)
-- A **screen** = a Lock side and a Home side that share **one wallpaper** (`editor_screens`: face, colour, size, wall). Picking a
-  wallpaper in the editor sets both Home and Lock (`WallApply`, one request at a time, only the latest runs). A screen that had
-  no picture gets a copy of the phone's current Lock wallpaper the first time the page opens, so every card owns its picture.
-- The editor's **Lock | Home** switch is in the top bar: Lock shows the clock, Home shows the wallpaper with an icon grid
-  (`HomeMock`); on Home only the Wall panel is available. Wall = "+ Gallery", the screen's current picture, ROM designs.
-- **Opens smooth:** `Pics` keeps decoded wallpapers in memory (`HomeActivity` warms it), so the screens page and the editor draw
-  the saved wallpaper on the first frame. The screens window is black (`Theme.Styles.Screens`), so the phone's current wallpaper never
-  shows first. Slow work is off the UI thread; only the active card builds its clock before the page appears, the rest fill in when idle.
-- **Motion:** spring settle (`Motion.spring`, `Motion.bounce`), rubber band past the first / last card (`rubber()`), velocity based
-  swipes, haptic ticks, card <-> editor hand-over without a blink (`Handover`).
-- Pictures no screen uses any more (cancelled picks, deleted screens) are removed from `files/screens/` (`Pics.prune`).
-
-Edit tab (element editor) and Weather settings: see below. Not built yet: app-widget picker, depth effect.
+- A **screen** = a Lock side and a Home side that share **one wallpaper** (`editor_screens`). `WallApply` sets it.
+- `Pics` keeps decoded wallpapers in memory; unused ones are removed from `files/screens/` (`Pics.prune`).
 
 ## Lock screen data feed (weather, calendar, steps) — `com.thunder.styles.feed`
 The clock engine reads `weather_json`, `calendar_json` and `steps_today` from the mirror (`LockPrefs`). The app now writes them,
@@ -194,33 +169,6 @@ with no WorkManager / coroutines / Health Connect (Styles has only core-ktx):
 Permissions: `INTERNET`, `ACCESS_COARSE_LOCATION`, `READ_CALENDAR`, `ACTIVITY_RECOGNITION`. On the ROM copy
 `rom/default-permissions-thunderstyles.xml` to `/system_ext/etc/default-permissions/`. Test install:
 `adb shell pm grant com.thunder.styles android.permission.READ_CALENDAR` (same for the other two).
-
-## Editor logic (ported from XMorphClock, package `com.thunder.lock`)
-`domain/editor`: `ElementFactory`, `FaceBuilder`, `ItemPlacer`, `ItemSnapper`, `FaceFontRefs`, `FaceImageRefs`, `Match`.
-`domain/model`: `ElementKind`, `ItemBounds`, `SnapResult`, `FaceGrid`, `ClockGeometry`, `Weather*`, `CityMatch`.
-`data/mapper/CompositionJsonMapper`. These are app-only (not in the engine dex). "My faces" is intentionally not ported:
-Screens (`LockScreensActivity`) replace it.
-
-> Not compiled here (no Kotlin toolchain in the sandbox): first CI run will show any errors.
-
-
-## Editor: the Edit tab (`com.thunder.styles.edit`, Views only)
-The lock editor has a fifth tab, **Edit**, next to Style / Colour / Size / Wall. Everything goes through the engine's composition
-system (`FaceComposer`, `Composition`), the same as XMorphClock:
-
-- **Select / move:** tap an element on the face (the engine's `layerRects()` is the hit test), drag it; it snaps to the other elements and the
-  edges / centre (`ItemSnapper`, pink guides). Tap empty space to deselect. Large / Small / Always-on tabs choose which state is edited.
-- **Add:** `+ Add` opens every element kind (clock parts, text, icon, image, card, weather, battery, steps, media, lyrics, calendar, Bluetooth...).
-  `ElementFactory` -> `CustomFaces.element` -> `Composition.add`; `ItemPlacer` puts it in a free spot. Image uses the photo picker (`ImageStore`).
-- **Selected element:** colour, effect (solid / blend / glass / overlap), align, scale, rotation, opacity, weight, font (bundled + imported `FontStore`), edit text,
-  front / back (`Composition.move`), delete, group / ungroup (`ItemGrouping`).
-- **Undo / Redo / Reset** (`EditSession`, 60 steps). **Weather** chip opens the weather settings.
-- While a face has custom edits the style is locked (swipe / strip ask first), Colour / Size tabs apply to the whole face.
-- **Saved in the screen:** `Screen.custom` (`editor_screens[i].custom`) holds the composed face + its parts (`CustomScreen`); `writeScreen(..., custom)`
-  writes the composed face to `face_json` (that is what the lock screen draws) and keeps the parts in `editor_custom` so the editor re-opens it.
-  A screen with no edits behaves exactly as before.
-- Preview data (`EditorData`): the real weather / calendar / steps from the feed, sample values for the rest (media, battery, Bluetooth...).
-- Not included: app-widget picker (needs the system widget host), gauge source / tile / Bluetooth slot pickers, depth effect.
 
 ## Weather settings (`WeatherSettingsActivity`)
 Home card **Weather** (also the Weather chip in the editor): service (Open-Meteo / OpenWeatherMap + key), units, location (this phone or a searched city),

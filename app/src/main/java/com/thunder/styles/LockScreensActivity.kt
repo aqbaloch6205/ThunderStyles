@@ -161,12 +161,11 @@ class LockScreensActivity : Activity() {
 
     override fun onDestroy() {
         motion?.cancel()
-        Handover.shown = null
         super.onDestroy()
     }
 
     /** Weather, calendar, steps (real when the feed has run, sample otherwise) so edited elements show something on the cards. */
-    private val cardData by lazy { com.thunder.styles.edit.EditorData.build(this) }
+    private val cardData by lazy { CardData.build(this) }
 
     private fun current() = pos.roundToInt().coerceIn(0, screens.lastIndex)
 
@@ -268,10 +267,10 @@ class LockScreensActivity : Activity() {
         val s = card.screen
         val dm = resources.displayMetrics
         val stageH = (dm.heightPixels * 0.55f).toInt()
-        val clock = ClockFaceView(this, com.thunder.styles.edit.CustomScreen.face(s.custom) ?: styled(faces[s.face], s.color, s.size))
+        val clock = ClockFaceView(this, ScreenFace.face(s.custom) ?: styled(faces[s.face], s.color, s.size))
         clock.data = cardData
         clock.setLargeProgress(1f)
-        val fit = LockscreenActivity.FitFace(this, stageH).apply {
+        val fit = FitFace(this, stageH).apply {
             addView(clock)
             pivotX = 0f
             pivotY = 0f
@@ -389,6 +388,8 @@ class LockScreensActivity : Activity() {
         // the editor works on the live settings, so load this screen into them
         writeScreen(this, faces[s.face], s.face, s.color, s.size, s.custom)
         LockPrefs.putString(this, "editor_wall", s.wall)
+        // the editor previews on the real wallpaper
+        WallApply.to(this, s.wall)
         motion?.cancel()
         place(i.toFloat())
         val c = cards[i]
@@ -402,14 +403,13 @@ class LockScreensActivity : Activity() {
             addUpdateListener { grow(c, it.animatedValue as Float) }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: Animator) {
-                    // the card's clock fades out only once the editor has drawn its own, so the clock never blinks
-                    Handover.shown = { c.face?.animate()?.alpha(0f)?.setDuration(240)?.start() }
                     try {
-                        startActivityForResult(Intent(this@LockScreensActivity, LockEditorActivity::class.java), 1)
+                        startActivityForResult(LockStylesBridge.editor(), 1)
+                        // hide the card clock once the editor window is up
+                        c.face?.animate()?.alpha(0f)?.setStartDelay(240)?.setDuration(240)?.start()
                     } catch (e: ActivityNotFoundException) {
                         // package manager still has the old manifest (APK replaced without a reboot)
-                        Handover.shown = null
-                        Toast.makeText(this@LockScreensActivity, "Reboot once to finish the update", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@LockScreensActivity, "Thunder Lock Styles is not installed", Toast.LENGTH_LONG).show()
                         finishEdit(RESULT_CANCELED)
                     }
                 }
@@ -479,8 +479,9 @@ class LockScreensActivity : Activity() {
             animate().cancel()
             alpha = 1f
         }
-        if (resultCode == RESULT_OK) {
-            screens[i] = prefsScreen()
+        val edited = if (resultCode == RESULT_OK) LockStylesBridge.export(this) else null
+        if (edited != null) {
+            screens[i] = screens[i].copy(color = null, size = 100, custom = edited)
             card.screen = screens[i]
             use(i)
             refreshCard(card)
