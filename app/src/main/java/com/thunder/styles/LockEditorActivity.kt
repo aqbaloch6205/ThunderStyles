@@ -68,9 +68,14 @@ class LockEditorActivity : Activity() {
     private val texts = ArrayList<TextView>()
     private lateinit var strip: HorizontalScrollView
     private lateinit var dock: android.view.ViewGroup
-    /** Left / centre / right of the selected item, floating under it on the stage; the glass pill marks the current one. */
-    private lateinit var alignBar: GlassSegments
-    private val alignTabs = ArrayList<TextView>()
+    private lateinit var lockBar: View
+    private lateinit var editBar: View
+    private val barIcons = ArrayList<BarIcon>()
+    private var showGuides = true
+    private var guidesButton: ImageView? = null
+    private var fullscreenButton: ImageView? = null
+    private var undoButton: View? = null
+    private var redoButton: View? = null
     private lateinit var modeRow: View
     private lateinit var tabRow: View
     private lateinit var homeMock: HomeMock
@@ -236,6 +241,7 @@ class LockEditorActivity : Activity() {
 
         val barRow = FrameLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
         bar = barRow
+        lockBar = barRow
         val cancel = pill("Cancel", 0) { finish() }
         glass += cancel to 20
         texts += cancel
@@ -251,6 +257,57 @@ class LockEditorActivity : Activity() {
         barRow.addView(toggle, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL))
         barRow.addView(pill("Done", 0xFF4C6FFF.toInt()) { save() }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END))
         root.addView(barRow)
+
+        // ---- edit screen top bar, as in the XMorphClock editor ----
+        fun circle(kind: Int, accent: Boolean = false, click: () -> Unit): ImageView {
+            val icon = BarIcon(kind, resources.displayMetrics.density)
+            if (accent) icon.color(Color.WHITE) else barIcons += icon
+            return ImageView(this).apply {
+                setImageDrawable(icon)
+                scaleType = ImageView.ScaleType.CENTER
+                minimumWidth = dp(48)
+                minimumHeight = dp(48)
+                if (accent) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF4C6FFF.toInt()) }
+                else glass += this to 24
+                setOnClickListener { click() }
+                pressScale()
+            }
+        }
+        val closeButton = circle(0) { finish() }
+        guidesButton = circle(1) {
+            showGuides = !showGuides
+            (guidesButton?.drawable as? BarIcon)?.kind = if (showGuides) 1 else 2
+            syncOverlay()
+        }
+        fullscreenButton = circle(5) {
+            sheetDown = !sheetDown
+            (fullscreenButton?.drawable as? BarIcon)?.kind = if (sheetDown) 6 else 5
+            sheetTo(sheetDown)
+        }
+        val saveButton = circle(7, accent = true) { save() }
+        val historyPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        undoButton = circle(3) { host.undo() }.also { historyPill.addView(it, LinearLayout.LayoutParams(dp(44), dp(48))) }
+        redoButton = circle(4) { host.redo() }.also { historyPill.addView(it, LinearLayout.LayoutParams(dp(44), dp(48))) }
+        // the two history buttons share one glass pill, so they carry no glass of their own
+        glass.removeAll { it.first === undoButton || it.first === redoButton }
+        glass += historyPill to 24
+        val editRow = FrameLayout(this).apply { setPadding(dp(12), dp(8), dp(12), dp(8)); visibility = View.GONE }
+        editRow.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
+            addView(guidesButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START or Gravity.CENTER_VERTICAL))
+        editRow.addView(historyPill, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        editRow.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(fullscreenButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
+            addView(saveButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.CENTER_VERTICAL))
+        editBar = editRow
+        root.addView(editRow)
 
         val stageH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
         val stage = object : FrameLayout(this) {
@@ -306,7 +363,7 @@ class LockEditorActivity : Activity() {
         }
         sheet.addView(grip, LinearLayout.LayoutParams(MATCH, dp(28)))
         sheet.addView(name)
-        modeRow = segments(listOf("Large", "Small", "Always-on"), tabs) { show(it) }
+        modeRow = segments(listOf("Large", "Small", "AOD"), tabs) { show(it) }
         sheet.addView(modeRow)
 
         // styles: only the tiles on screen hold a clock, so 86 faces stay smooth
@@ -451,29 +508,12 @@ class LockEditorActivity : Activity() {
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) rootGesture = false
             consumed
         }
-        alignBar = GlassSegments(this).apply { visibility = View.GONE }
-        com.thunder.lock.domain.model.FaceAlign.entries.forEachIndexed { i, a ->
-            val tab = TextView(this).apply {
-                contentDescription = a.name
-                isSingleLine = true
-                gravity = android.view.Gravity.CENTER
-                setCompoundDrawables(null, TabIcon(5 + i, resources.displayMetrics.density), null, null)
-                includeFontPadding = false
-                compoundDrawablePadding = -lineHeight
-                setPadding(dp(2), dp(11), dp(2), dp(11))
-                setOnClickListener { pickAlign(a) }
-                pressScale()
-            }
-            alignTabs += tab
-            alignBar.addView(tab, LinearLayout.LayoutParams(dp(54), WRAP))
-        }
         setContentView(FrameLayout(this).apply {
             addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(fader, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(scrim, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(homeMock, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
-            addView(alignBar, FrameLayout.LayoutParams(WRAP, WRAP))
         })
         // the clock's blur and glass sample the same picture the lock screen shows behind it
         stageView.viewTreeObserver.addOnPreDrawListener { placeLikeLock(); feedBackdrop(); true }
@@ -900,15 +940,21 @@ class LockEditorActivity : Activity() {
         stageView.pivotX = stageView.width / 2f
         stageView.pivotY = 0f
         stageView.animate().scaleX(s).scaleY(s).setStartDelay(0).setDuration(420).setInterpolator(Motion.spring)
-            .withEndAction { overlay.invalidate(); overlay.post { placeAlign() } }.start()
+            .withEndAction { overlay.invalidate() }.start()
     }
 
     private fun syncOverlay() {
         if (!::overlay.isInitialized) return
         val clk = clock(1)
         val showing = panel == PANEL_EDIT && !onHome
+        // the edit screen has its own top bar: close, guides, undo / redo, fullscreen, save
+        lockBar.visibility = if (showing) View.GONE else View.VISIBLE
+        editBar.visibility = if (showing) View.VISIBLE else View.GONE
+        bar = if (showing) editBar else lockBar
+        undoButton?.alpha = if (session.canUndo) 1f else 0.35f
+        redoButton?.alpha = if (session.canRedo) 1f else 0.35f
         overlay.visibility = if (showing) View.VISIBLE else View.GONE
-        if (!showing) { alignBar.visibility = View.GONE; fitStage(); return }
+        if (!showing) { fitStage(); return }
         overlay.clock = clk
         clk.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -916,14 +962,25 @@ class LockEditorActivity : Activity() {
                 val rects = clk.layerRects()
                 overlay.selected = listOfNotNull(selectedKey?.let { unionOf(rects, it) })
                 overlay.marked = groupKeys.mapNotNull { unionOf(rects, it) }
+                overlay.showGuides = showGuides
+                overlay.outlines = outlinesOf(clk)
+                overlay.align = selectedKey?.takeIf { !groupMode }?.let { session.align(it, mode != 1) }
                 overlay.guideX = null
                 overlay.guideY = null
                 fitStage()
-                overlay.post { placeAlign() }
                 return true
             }
         })
         clk.invalidate()
+    }
+
+    /** Faint outlines of every item but the selected one; dashed when the item is hidden in this state. */
+    private fun outlinesOf(clk: ClockFaceView): List<Pair<android.graphics.RectF, Boolean>> {
+        val all = clk.layerRects(includeHidden = true) + clk.missingLayerRects()
+        val hidden = all.keys - clk.layerRects().keys
+        return all.keys.groupBy { ItemGroups.keyOf(it) }.mapNotNull { (key, members) ->
+            if (key == selectedKey) null else unionOf(all, key)?.let { it to members.all { m -> m in hidden } }
+        }
     }
 
     private fun pickAlign(a: com.thunder.lock.domain.model.FaceAlign) {
@@ -932,43 +989,6 @@ class LockEditorActivity : Activity() {
         afterEdit()
         editPanel.refresh()
         syncOverlay()
-    }
-
-    /** Puts the align pill under the selected item (above it when there is no room), marking the current alignment. */
-    private fun placeAlign() {
-        if (!::alignBar.isInitialized || !::overlay.isInitialized) return
-        val key = selectedKey
-        val align = key?.let { session.align(it, mode != 1) }
-        val box = overlay.box
-        if (panel != PANEL_EDIT || onHome || groupMode || key == null || align == null || box == null || dragKey != null && dragMoved) {
-            alignBar.visibility = View.GONE
-            return
-        }
-        val dark = !light || (mode == 2 && !onHome)
-        val ink = if (dark) Color.WHITE else 0xFF14161C.toInt()
-        alignTabs.forEachIndexed { i, t -> (t.compoundDrawables[1] as? TabIcon)?.color(if (i == align.ordinal) Color.WHITE else ink) }
-        alignBar.select(align.ordinal)
-        alignBar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val w = alignBar.measuredWidth.toFloat()
-        val h = alignBar.measuredHeight.toFloat()
-        val sc = (overlay.parent as View).scaleX
-        val o = IntArray(2)
-        val outer = IntArray(2)
-        val dockAt = IntArray(2)
-        val barAt = IntArray(2)
-        overlay.getLocationOnScreen(o)
-        (alignBar.parent as View).getLocationOnScreen(outer)
-        dock.getLocationOnScreen(dockAt)
-        bar.getLocationOnScreen(barAt)
-        val cx = o[0] + (box.left + box.right) / 2f * sc - outer[0]
-        var y = o[1] + box.bottom * sc - outer[1] + dp(14)
-        val limit = dockAt[1] - outer[1] - dp(10)
-        if (y + h > limit) y = o[1] + box.top * sc - outer[1] - h - dp(14)
-        y = y.coerceIn((barAt[1] + bar.height - outer[1] + dp(6)).toFloat(), (limit - h).coerceAtLeast(0f))
-        alignBar.x = (cx - w / 2f).coerceIn(dp(8).toFloat(), ((alignBar.parent as View).width - w - dp(8)).coerceAtLeast(dp(8).toFloat()))
-        alignBar.y = y
-        alignBar.visibility = View.VISIBLE
-        alignBar.bringToFront()
     }
 
     private fun unionOf(rects: Map<String, android.graphics.RectF>, key: String): android.graphics.RectF? {
@@ -1006,8 +1026,14 @@ class LockEditorActivity : Activity() {
                 clk.getLocationOnScreen(at)
                 val rects = clk.layerRects()
                 val s = stageView.scaleX
-                val handle = overlay.handleAt(e.rawX, e.rawY)
                 resizing = 0f
+                overlay.alignAt(e.rawX, e.rawY)?.let { a ->
+                    dragKey = null
+                    dragMoved = false
+                    pickAlign(a)
+                    return true
+                }
+                val handle = overlay.handleAt(e.rawX, e.rawY)
                 if (handle == 2 && selectedKey != null) {
                     host.doRemove()
                     return true
@@ -1052,7 +1078,7 @@ class LockEditorActivity : Activity() {
                 if (!dragMoved && Math.hypot((e.rawX - dragX).toDouble(), (e.rawY - dragY).toDouble()) < dp(6)) return true
                 if (!dragMoved) {
                     dragMoved = true
-                    alignBar.visibility = View.GONE
+                    overlay.align = null
                     stageView.parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (resizing > 0f) {
@@ -1225,6 +1251,7 @@ class LockEditorActivity : Activity() {
         val ink = if (dark) Color.WHITE else 0xFF14161C.toInt()
         glass.forEach { (v, r) -> frost(v, r, dark) }
         texts.forEach { it.setTextColor(ink) }
+        barIcons.forEach { it.color(ink) }
         listOf(tabs to mode, panelTabs to panel, targets to if (onHome) 1 else 0).forEach { (list, on) ->
             list.forEachIndexed { i, t ->
                 val glide = t.parent as? GlassSegments

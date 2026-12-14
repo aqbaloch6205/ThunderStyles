@@ -79,6 +79,15 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
     private val textPage = page()
     private val blocks = listOf(partsBlock, colourBlock, styleBlock, sizeBlock, textPage)
     private val categoryRow = com.thunder.styles.GlassSegments(ctx)
+    // "ITEM" + the name of what is selected, like the XMorphClock panel title
+    private val panelKind = TextView(ctx).apply {
+        text = "ITEM"
+        textSize = 11f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        letterSpacing = 0.12f
+        setTextColor(0xFF4C6FFF.toInt())
+    }
+    private val panelName = label("", 20f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }
     private val categoryTabs = ArrayList<TextView>()
     private var category = 0
     private val noText = label("This item has no text settings.", 14f).apply { setPadding(ctx.dp(2), ctx.dp(16), 0, 0) }
@@ -238,6 +247,8 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
             categoryTabs += tab
             categoryRow.addView(tab, LinearLayout.LayoutParams(0, -2, 1f))
         }
+        selectionBlock.addView(panelKind, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ctx.dp(6) })
+        selectionBlock.addView(panelName)
         selectionBlock.addView(categoryRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(10) })
         blocks.forEach { selectionBlock.addView(it) }
         column.addView(selectionBlock)
@@ -286,6 +297,8 @@ internal class EditPanel(private val ctx: Context, private val host: Host, priva
         selectionBlock.visibility = if (key == null || host.grouping) View.GONE else View.VISIBLE
         if (key != null) {
             ungroupChip.visibility = if (s.isGroup(key)) View.VISIBLE else View.GONE
+            panelKind.text = if (s.isGroup(key)) "GROUP" else "ITEM"
+            panelName.text = (s.textOf(key)?.takeIf { it.isNotBlank() } ?: key.substringAfterLast(':').replace('_', ' ')).replaceFirstChar { it.uppercase() }
             val text = s.fontOf(key) != null
             textBlock.visibility = if (text) View.VISIBLE else View.GONE
             noText.visibility = if (text) View.GONE else View.VISIBLE
