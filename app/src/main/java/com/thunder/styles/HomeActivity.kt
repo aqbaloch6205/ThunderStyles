@@ -20,10 +20,10 @@ import android.widget.Toast
 class HomeActivity : Activity() {
     private lateinit var pal: Pal
 
-    private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int, val target: Class<*>? = null)
+    private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int, val target: Class<*>? = null, val action: String? = null)
 
     private val items = listOf(
-        Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt(), LockScreensActivity::class.java),
+        Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt(), action = "com.thunder.lockstyles.action.SCREENS"),
         Item("Always-on display", "Styles, clocks and schedule", "sun", 0xFFFFA24C.toInt(), 0xFFFF6B6B.toInt()),
         Item("Unlock style", "Lock screen effect and home settle", "finger", 0xFF2EC4B6.toInt(), 0xFF3A86FF.toInt(), UnlockActivity::class.java),
         Item("Weather", "City, service and updates", "sun", 0xFF38BDF8.toInt(), 0xFF3A86FF.toInt(), WeatherSettingsActivity::class.java),
@@ -42,8 +42,6 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // lock screens page opens instantly: faces parsed and saved wallpapers decoded before it is tapped
-        Pics.warm(this)
         actionBar?.hide()
         val night = isNight(this)
         pal = Pal(night)
@@ -200,7 +198,13 @@ class HomeActivity : Activity() {
             minimumHeight = dp(150)
             setPadding(dp(18), dp(18), dp(18), dp(16))
             setOnClickListener {
-                if (item.target != null) try {
+                if (item.action != null) try {
+                    // the Lock screen page lives in Thunder Lock Styles (Screens)
+                    startActivity(Intent(item.action).setPackage("com.thunder.lockstyles"))
+                } catch (e: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this@HomeActivity, "Thunder Lock Styles is not installed", Toast.LENGTH_LONG).show()
+                }
+                else if (item.target != null) try {
                     startActivity(Intent(this@HomeActivity, item.target))
                 } catch (e: android.content.ActivityNotFoundException) {
                     // package manager still has the old manifest (APK replaced without a reboot)
@@ -218,7 +222,7 @@ class HomeActivity : Activity() {
         badge.addView(Glyph(this, item.kind), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         top.addView(badge, LinearLayout.LayoutParams(dp(46), dp(46)))
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        if (item.target == null) top.addView(TextView(this).apply {
+        if (item.target == null && item.action == null) top.addView(TextView(this).apply {
             text = "Soon"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
