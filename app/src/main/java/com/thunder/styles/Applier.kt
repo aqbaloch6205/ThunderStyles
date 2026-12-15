@@ -25,6 +25,18 @@ internal object Applier {
             false
         }
     }
+
+    /** Blocking. A picture that comes from another app (Thunder Lock Styles hands its photos over as a file descriptor). */
+    fun applyStream(ctx: Context, stream: java.io.InputStream, which: Int): Boolean {
+        return try {
+            stream.use { WallpaperManager.getInstance(ctx).setStream(it, null, true, which) }
+            Log2.i("wallpaper set from stream which=$which")
+            true
+        } catch (t: Throwable) {
+            Log2.e("set wallpaper from stream failed", t)
+            false
+        }
+    }
 }
 
 /** "Auto light / dark": one design, its Light picture by day and its Dark one when the system goes dark. */

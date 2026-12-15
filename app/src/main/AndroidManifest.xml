@@ -102,6 +102,11 @@
             android:authorities="com.thunder.styles.lockprefs"
             android:exported="true"
             android:permission="android.permission.STATUS_BAR_SERVICE" />
+        <!-- the only place that sets the system wallpaper: Thunder Lock Styles asks here (caller checked in the provider) -->
+        <provider
+            android:name=".WallpaperBridgeProvider"
+            android:authorities="com.thunder.styles.wallpaper"
+            android:exported="true" />
         <receiver
             android:name="com.thunder.styles.LockFrameReceiver"
             android:exported="true"
