@@ -19,6 +19,7 @@ internal object Applier {
                 WallpaperManager.getInstance(ctx).setStream(s, null, true, which)
             }
             Log2.i("wallpaper set: ${file.path} which=$which")
+            record(ctx, file)
             true
         } catch (t: Throwable) {
             Log2.e("set wallpaper failed: ${file.path}", t)
@@ -26,11 +27,32 @@ internal object Applier {
         }
     }
 
+    /**
+     * Remembers which design (and which picture of it) is on, with the wallpaper id the system gave it, so another app can
+     * tell what is on without guessing. A picture that is not a ROM design clears it.
+     */
+    private fun record(ctx: Context, file: File?) {
+        val m = WallpaperManager.getInstance(ctx)
+        val lock = runCatching { m.getWallpaperId(LOCK) }.getOrDefault(-1)
+        val id = if (lock > 0) lock else runCatching { m.getWallpaperId(HOME) }.getOrDefault(-1)
+        val edit = Prefs.of(ctx).edit().putInt("wall_id", id)
+        val design = file?.takeIf { it.path.startsWith(WallRepo.ROM_ROOT) || it.path.startsWith(WallRepo.DEV_ROOT) }
+        if (design != null) {
+            val dir = design.parentFile
+            edit.putString("wall_design", "${dir?.parentFile?.name}/${dir?.name}")
+                .putBoolean("wall_dark", design.nameWithoutExtension.endsWith("_Dark", true))
+        } else {
+            edit.remove("wall_design").remove("wall_dark")
+        }
+        edit.apply()
+    }
+
     /** Blocking. A picture that comes from another app (Thunder Lock Styles hands its photos over as a file descriptor). */
     fun applyStream(ctx: Context, stream: java.io.InputStream, which: Int): Boolean {
         return try {
             stream.use { WallpaperManager.getInstance(ctx).setStream(it, null, true, which) }
             Log2.i("wallpaper set from stream which=$which")
+            record(ctx, null)
             true
         } catch (t: Throwable) {
             Log2.e("set wallpaper from stream failed", t)

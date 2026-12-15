@@ -18,7 +18,7 @@ import android.os.Process
  *      `design` (String, a [Design.id]; `auto` Boolean = follow the theme from now on) or
  *      `file` (ParcelFileDescriptor, a picture of the caller's: a photo or a screen's own wallpaper; auto goes off).
  *    Returns `ok` (Boolean) and `id` (the wallpaper id that is on afterwards).
- *  - `state`: `auto_on`, `auto_id`, `auto_last` (Boolean, last theme applied) and `id`.
+ *  - `state`: `auto_on`, `auto_id`, `auto_last` (Boolean, last theme applied), `id`, and `design` / `dark` (the design that is on now).
  */
 class WallpaperBridgeProvider : ContentProvider() {
 
@@ -37,7 +37,11 @@ class WallpaperBridgeProvider : ContentProvider() {
             putBoolean("auto_on", p.getBoolean("auto_on", false))
             putString("auto_id", p.getString("auto_id", null))
             putBoolean("auto_last", p.getBoolean("auto_last", false))
-            putInt("id", wallpaperId(ctx))
+            val id = wallpaperId(ctx)
+            putInt("id", id)
+            // the design that is on now (null when the wallpaper was set by something else since)
+            putString("design", if (p.getInt("wall_id", -2) == id) p.getString("wall_design", null) else null)
+            putBoolean("dark", p.getBoolean("wall_dark", false))
         }
     }
 
