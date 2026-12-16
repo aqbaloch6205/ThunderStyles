@@ -41,7 +41,7 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
         set(v) { field = v; invalidate() }
     private var anim: ValueAnimator? = null
 
-    init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false; clipToPadding = false }
+    init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
