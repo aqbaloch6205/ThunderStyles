@@ -30,24 +30,34 @@ internal fun glassButton(fill: Int, d: Float): Drawable = GradientDrawable(
     GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(fill or 0x18000000, fill)
 ).apply { cornerRadius = 18 * d; setStroke(d.roundToInt(), 0x99FFFFFF.toInt()) }
 
-/** White capsule at rest; grows into a clear lens while held. */
+/**
+ * Glass slider, a port of Lock Styles' LiquidSlider: 6 dp track, white capsule thumb. Held, the thumb swells 1.5x into
+ * clear glass (chromatic edge) that refracts a magnified copy of the track; it squashes with speed.
+ */
 internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var lens = 0f
-    private val glassLens = Lens()
+    private val glassLens = LiquidLens()
+    private val phys = DampedDrag(this, 0f, 0f, 1f, 1.5f)
     var accent = 0xFF0A84FF.toInt()
     var spectrum: IntArray? = null
         set(v) { field = v; invalidate() }
-    private var anim: ValueAnimator? = null
 
-    init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false }
+    init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false; phys.snap(0f) }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         var v: android.view.ViewParent? = parent
         repeat(3) { (v as? android.view.ViewGroup)?.clipChildren = false; v = v?.parent }
+        phys.snap(fraction())
     }
+
+    override fun onDetachedFromWindow() {
+        phys.stop()
+        super.onDetachedFromWindow()
+    }
+
+    private fun fraction() = ((progress - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0f, 1f)
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (44 * d).toInt())
 
@@ -55,22 +65,21 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
         val changed = pressed != isPressed
         super.setPressed(pressed)
         if (!changed) return
-        anim?.cancel()
-        anim = ValueAnimator.ofFloat(lens, if (pressed) 1f else 0f).apply {
-            duration = 260
-            interpolator = Motion.spring
-            addUpdateListener { lens = it.animatedValue as Float; invalidate() }
-            start()
-        }
+        if (pressed) phys.press() else phys.release()
     }
 
     override fun onDraw(canvas: Canvas) {
         val l = paddingLeft.toFloat()
         val r = width - paddingRight.toFloat()
+        val tw = r - l
         val y = height / 2f
-        val x = l + (r - l) * (progress - min) / (max - min).coerceAtLeast(1)
+        phys.setTarget(fraction())
+        val prog = phys.progress.coerceIn(0f, 1f)
+        val press = phys.press
+        val x = l + prog * tw
         val track = { c: Canvas ->
             p.style = Paint.Style.FILL
+            p.shader = null
             p.color = 0x40808890
             c.drawRoundRect(l, y - 3 * d, r, y + 3 * d, 3 * d, 3 * d, p)
             p.color = progressTintList?.defaultColor ?: accent
@@ -83,25 +92,35 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
             }
             Unit
         }
-        val hw = 20 * (1f + 0.5f * lens) * d
-        val hh = 12 * (1f + 0.5f * lens) * d
-        val knob = RectF(x - hw, y - hh, x + hw, y + hh)
-        // lens only while held: white at rest, clear glass (track refracted through it) when pressed
-        if (lens > 0.01f) {
+        val vel = phys.velocity / 10f
+        val sx = phys.scaleX / (1f - (vel * 0.75f).coerceIn(-0.2f, 0.2f))
+        val sy = phys.scaleY * (1f - (vel * 0.25f).coerceIn(-0.2f, 0.2f))
+        val cx = l + (tw * prog - 20 * d).coerceIn(-10 * d, tw - 30 * d) + 20 * d
+        val kw = 40 * d * sx
+        val kh = 24 * d * sy
+        val knob = RectF(cx - kw / 2, y - kh / 2, cx + kw / 2, y + kh / 2)
+        if (press > 0.02f) {
             canvas.save()
             glassLens.cut(canvas, knob)
             track(canvas)
             canvas.restore()
-            glassLens.draw(canvas, knob, track)
+            val tsx = 2f / 3f + (1f - 2f / 3f) * press
+            glassLens.draw(canvas, knob, 10 * d * press, 14 * d * press, true) { c ->
+                c.save()
+                c.scale(tsx, press, knob.centerX(), knob.centerY())
+                track(c)
+                c.restore()
+            }
+        } else {
+            track(canvas)
         }
         p.style = Paint.Style.FILL
-        p.color = Color.argb((255 * (1f - lens)).toInt().coerceIn(0, 255), 255, 255, 255)
-        p.setShadowLayer(5 * d, 0f, 2 * d, 0x22000000)
-        canvas.drawRoundRect(knob, hh, hh, p)
+        p.color = Color.argb((255 * (1f - press)).toInt().coerceIn(0, 255), 255, 255, 255)
+        p.setShadowLayer(4 * d, 0f, 1.5f * d, 0x0D000000)
+        canvas.drawRoundRect(knob, kh / 2, kh / 2, p)
         p.clearShadowLayer()
-        val rim = canvas.saveLayerAlpha(knob.left - 4 * d, knob.top - 4 * d, knob.right + 4 * d, knob.bottom + 4 * d, (60 + 195 * lens).toInt().coerceIn(0, 255))
-        canvas.glass(knob, p, 0, d)
-        canvas.restoreToCount(rim)
+        canvas.rim(knob, press, p, d)
+        canvas.innerShadow(knob, 4 * d * press, press, p)
     }
 }
 

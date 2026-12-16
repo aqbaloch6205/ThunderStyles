@@ -25,10 +25,12 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.min
 
 /**
- * Pill segment (tabs, Light / Dark, Home / Lock / Both). The selected pill slides to the new tab and the labels
- * cross-fade, instead of switching instantly.
+ * Glass segments, a port of Lock Styles' LiquidTabs: a soft pill marks the selection (accent label). Hold or drag it and
+ * it swells into a clear glass bubble that refracts the magnified labels; it stretches with speed, the whole bar
+ * grows a little and rubber-bands at the ends.
  */
 internal class Segment(
     ctx: Context,
@@ -38,16 +40,23 @@ internal class Segment(
     track: Int = pal.chip,
     private val onPick: (Int) -> Unit
 ) : LinearLayout(ctx) {
+    private val d = resources.displayMetrics.density
     private val items = ArrayList<TextView>()
     private val trackBg = ctx.rounded(track, 100)
-    private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.accent }
-    private val rect = RectF()
-    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pillRect = RectF()
+    private val lens = LiquidLens()
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private val n = labels.size
+    private val phys = DampedDrag(this, 0f, 0f, (n - 1).coerceAtLeast(1).toFloat(), 78f / 56f)
+    private val offset = Spring1(0f, 300f, 1f)
+    private val ease = android.view.animation.PathInterpolator(0f, 0f, 0.58f, 1f)
     private var idle = pal.sub
-    private var dispL = 0f
-    private var dispR = 0f
-    private var placed = false
-    private var anim: ValueAnimator? = null
+    private var downX = 0f
+    private var lastX = 0f
+    private var dragging = false
+    private var grabbed = false
 
     var index: Int = 0
         private set
@@ -55,8 +64,10 @@ internal class Segment(
     init {
         orientation = HORIZONTAL
         background = trackBg
+        setWillNotDraw(false)
+        clipChildren = false
         setPadding(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
-        labels.forEachIndexed { i, s ->
+        labels.forEach { s ->
             val t = TextView(ctx).apply {
                 text = s
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -66,88 +77,175 @@ internal class Segment(
                 gravity = Gravity.CENTER
                 minHeight = ctx.dp(38)
                 setPadding(ctx.dp(16), 0, ctx.dp(16), 0)
-                setOnClickListener { if (index != i) select(i, true) }
             }
             if (fill) addView(t, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             else addView(t, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             items.add(t)
         }
-        recolor()
+        phys.add(offset)
+        phys.onFrame = { frame() }
+        paintLabels()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // the bubble and the grown bar are bigger than the row: parents must not clip them
+        var v: android.view.ViewParent? = parent
+        repeat(3) { (v as? android.view.ViewGroup)?.clipChildren = false; v = v?.parent }
+    }
+
+    override fun onDetachedFromWindow() {
+        phys.stop()
+        super.onDetachedFromWindow()
     }
 
     /** Re-colours the track and the idle labels (used when the glass tone changes). */
     fun applyColors(track: Int, idleLabel: Int) {
         trackBg.setColor(track)
         idle = idleLabel
-        if (anim?.isRunning != true) recolor()
+        paintLabels()
+        invalidate()
     }
 
-    private fun recolor() {
-        items.forEachIndexed { j, t -> t.setTextColor(if (j == index) Color.WHITE else idle) }
+    private fun paintLabels() {
+        items.forEachIndexed { i, t ->
+            val near = (1f - abs(phys.value - i)).coerceIn(0f, 1f)
+            t.setTextColor(blend(idle, pal.accent, near))
+        }
+    }
+
+    private fun frame() {
+        val w = width.coerceAtLeast(1).toFloat()
+        val grow = 1f + (16 * d / w) * phys.press
+        scaleX = grow
+        scaleY = grow
+        val frac = (offset.value / w).coerceIn(-1f, 1f)
+        translationX = 4 * d * Math.signum(frac) * ease.getInterpolation(abs(frac))
+        paintLabels()
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
-        if (anim?.isRunning != true) snap()
-    }
-
-    private fun snap() {
-        val t = items.getOrNull(index) ?: return
-        if (t.width == 0) return
-        dispL = t.left.toFloat()
-        dispR = t.right.toFloat()
-        placed = true
         invalidate()
     }
 
+    private fun pill(out: RectF) {
+        val v = phys.value.coerceIn(0f, (n - 1).toFloat())
+        val i0 = kotlin.math.floor(v).toInt().coerceIn(0, n - 1)
+        val i1 = min(i0 + 1, n - 1)
+        val f = v - i0
+        val a = items[i0]
+        val b = items[i1]
+        val l = a.left + (b.left - a.left) * f
+        val r = a.right + (b.right - a.right) * f
+        val t = a.top.toFloat()
+        val bt = a.bottom.toFloat()
+        val vel = phys.velocity / 10f
+        val sx = phys.scaleX / (1f - (vel * 0.75f).coerceIn(-0.2f, 0.2f))
+        val sy = phys.scaleY * (1f - (vel * 0.25f).coerceIn(-0.2f, 0.2f))
+        val cx = (l + r) / 2
+        val cy = (t + bt) / 2
+        out.set(cx - (r - l) * sx / 2, cy - (bt - t) * sy / 2, cx + (r - l) * sx / 2, cy + (bt - t) * sy / 2)
+    }
+
     override fun dispatchDraw(c: Canvas) {
-        val t = items.getOrNull(index)
-        if (placed && t != null) {
-            rect.set(dispL, t.top.toFloat(), dispR, t.bottom.toFloat())
-            // solid at rest, glassy with a bright rim only while gliding
-            val moving = anim?.isRunning == true
-            pill.style = Paint.Style.FILL
-            pill.alpha = if (moving) 110 else 255
-            c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, pill)
-            if (moving) postInvalidateOnAnimation()
-            // glass pill: sheen + bright rim, both at rest and while it glides
-            sheen.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, intArrayOf(0x55FFFFFF, 0x0CFFFFFF, 0x22FFFFFF), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-            c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, sheen)
-            sheen.shader = null
-            c.glass(rect, sheen, 0, resources.displayMetrics.density)
+        if (n == 0 || items[0].width == 0) return super.dispatchDraw(c)
+        pill(pillRect)
+        val press = phys.press
+        val h = pillRect.height()
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = if (pal.night) Color.argb((255 * 0.12f * (1f - press)).toInt(), 255, 255, 255)
+        else Color.argb((255 * 0.08f * (1f - press)).toInt(), 0, 0, 0)
+        c.drawRoundRect(pillRect, h / 2, h / 2, paint)
+        val bubble = press > 0.02f
+        if (bubble) {
+            c.save()
+            lens.cut(c, pillRect)
+            super.dispatchDraw(c)
+            c.restore()
+            val sc = 1f + 0.2f * press
+            lens.draw(c, pillRect, 10 * d * press, 14 * d * press, true) { cv ->
+                items.forEach { t ->
+                    labelPaint.set(t.paint)
+                    labelPaint.color = pal.accent
+                    labelPaint.textAlign = Paint.Align.CENTER
+                    val cx = t.left + t.width / 2f
+                    val cy = t.top + t.height / 2f
+                    cv.save()
+                    cv.scale(sc, sc, cx, cy)
+                    cv.drawText(t.text.toString(), cx, cy - (labelPaint.ascent() + labelPaint.descent()) / 2, labelPaint)
+                    cv.restore()
+                }
+            }
+            paint.color = Color.argb((255 * 0.03f * press).toInt(), 0, 0, 0)
+            c.drawRoundRect(pillRect, h / 2, h / 2, paint)
+            c.rim(pillRect, press, paint, d)
+            c.innerShadow(pillRect, 8 * d * press, press, paint)
+        } else {
+            super.dispatchDraw(c)
         }
-        super.dispatchDraw(c)
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean = true
+
+    private fun itemAt(x: Float): Int {
+        items.forEachIndexed { i, t -> if (x < t.right) return i }
+        return n - 1
+    }
+
+    private fun commit(t: Int) {
+        if (t == index) return
+        index = t
+        performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
+        onPick(t)
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; lastX = e.x; dragging = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                pill(pillRect)
+                grabbed = pillRect.contains(e.x, e.y)
+                if (grabbed) phys.press()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging && abs(e.x - downX) > slop) dragging = true
+                if (dragging && grabbed) {
+                    val tw = ((width - paddingLeft - paddingRight).toFloat() / n).coerceAtLeast(1f)
+                    phys.setTarget(phys.target + (e.x - lastX) / tw)
+                    offset.snap(offset.value + (e.x - lastX))
+                    phys.kick()
+                }
+                lastX = e.x
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                offset.target = 0f
+                val up = e.actionMasked == MotionEvent.ACTION_UP
+                if (grabbed) {
+                    val t = if (dragging) Math.round(phys.target).coerceIn(0, n - 1) else index
+                    phys.setTarget(t.toFloat())
+                    phys.release()
+                    if (up) commit(t)
+                } else if (up) {
+                    val t = itemAt(e.x)
+                    phys.animateTo(t.toFloat())
+                    commit(t)
+                }
+                phys.kick()
+                grabbed = false
+                dragging = false
+            }
+        }
+        return true
     }
 
     fun select(i: Int, notify: Boolean, animate: Boolean = notify) {
-        val old = index
         index = i
-        anim?.cancel()
-        val target = items[i]
-        if (animate && placed && target.width > 0 && old != i) {
-            val sl = dispL
-            val sr = dispR
-            val from = items[old]
-            anim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 360
-                interpolator = Motion.fluid
-                addUpdateListener {
-                    val v = it.animatedValue as Float
-                    dispL = sl + (target.left - sl) * v
-                    dispR = sr + (target.right - sr) * v
-                    from.setTextColor(blend(Color.WHITE, idle, v.coerceIn(0f, 1f)))
-                    target.setTextColor(blend(idle, Color.WHITE, v.coerceIn(0f, 1f)))
-                    invalidate()
-                }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(a: Animator) { recolor(); snap() }
-                })
-                start()
-            }
-        } else {
-            recolor()
-            snap()
-        }
+        if (animate && items[0].width > 0) phys.animateTo(i.toFloat()) else phys.snap(i.toFloat())
+        paintLabels()
         if (notify) {
             performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
             onPick(i)
@@ -156,20 +254,18 @@ internal class Segment(
 }
 
 /**
- * Glass toggle, same as the Lock Styles one: capsule track (accent when on), a white capsule thumb that swells to a
- * clear lens while it is held or dragged, so the track is refracted through it.
+ * Glass toggle, a port of Lock Styles' LiquidToggle: capsule track (accent when on), white capsule thumb. Held or
+ * dragged, the thumb swells 1.5x into clear glass that refracts a small copy of the track; it squashes with speed.
  */
 internal class OemSwitch(ctx: Context, private val accent: Int) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val track = RectF()
     private val knob = RectF()
-    private val lens = Lens()
+    private val lens = LiquidLens()
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-    private var p = 0f
-    private var press = 0f
-    private var anim: ValueAnimator? = null
-    private var pressAnim: ValueAnimator? = null
+    private val phys = DampedDrag(this, 0f, 0f, 1f, 1.5f)
+    private var fraction = 0f
     private var downX = 0f
     private var lastX = 0f
     private var dragged = false
@@ -184,40 +280,23 @@ internal class OemSwitch(ctx: Context, private val accent: Int) : View(ctx) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        // the held thumb is bigger than the track: parents must not clip it
         var v: android.view.ViewParent? = parent
         repeat(3) { (v as? android.view.ViewGroup)?.clipChildren = false; v = v?.parent }
+    }
+
+    override fun onDetachedFromWindow() {
+        phys.stop()
+        super.onDetachedFromWindow()
     }
 
     fun setChecked(v: Boolean, animate: Boolean, notify: Boolean) {
         val changed = v != checked
         checked = v
-        anim?.cancel()
-        val to = if (v) 1f else 0f
-        if (animate && p != to) {
-            anim = ValueAnimator.ofFloat(p, to).apply {
-                duration = 420
-                interpolator = Motion.spring
-                addUpdateListener { p = it.animatedValue as Float; invalidate() }
-                start()
-            }
-        } else {
-            p = to
-            invalidate()
-        }
+        fraction = if (v) 1f else 0f
+        if (animate) phys.animateTo(fraction) else phys.snap(fraction)
         if (notify && changed) {
             performHapticFeedback(if (v) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF)
             onChange?.invoke(v)
-        }
-    }
-
-    private fun pressTo(v: Float) {
-        pressAnim?.cancel()
-        pressAnim = ValueAnimator.ofFloat(press, v).apply {
-            duration = 260
-            interpolator = Motion.spring
-            addUpdateListener { press = (it.animatedValue as Float).coerceIn(0f, 1f); invalidate() }
-            start()
         }
     }
 
@@ -227,25 +306,37 @@ internal class OemSwitch(ctx: Context, private val accent: Int) : View(ctx) {
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val travel = 20 * d
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; lastX = e.x; dragged = false
                 parent?.requestDisallowInterceptTouchEvent(true)
-                anim?.cancel()
-                pressTo(1f)
+                phys.press()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!dragged && abs(e.x - downX) > slop) dragged = true
-                if (dragged) { p = (p + (e.x - lastX) / travel).coerceIn(0f, 1f); invalidate() }
+                if (dragged) {
+                    fraction = (fraction + (e.x - lastX) / (20 * d)).coerceIn(0f, 1f)
+                    phys.setTarget(fraction)
+                }
                 lastX = e.x
             }
             MotionEvent.ACTION_UP -> {
-                pressTo(0f)
-                setChecked(if (dragged) p >= 0.5f else !checked, animate = true, notify = true)
+                val want = if (dragged) fraction >= 0.5f else !checked
+                fraction = if (want) 1f else 0f
+                phys.setTarget(fraction)
+                phys.release()
+                if (want != checked) {
+                    checked = want
+                    performHapticFeedback(if (want) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF)
+                    onChange?.invoke(want)
+                }
                 if (!dragged) performClick()
             }
-            MotionEvent.ACTION_CANCEL -> { pressTo(0f); setChecked(checked, animate = true, notify = false) }
+            MotionEvent.ACTION_CANCEL -> {
+                fraction = if (checked) 1f else 0f
+                phys.setTarget(fraction)
+                phys.release()
+            }
         }
         return true
     }
@@ -256,34 +347,46 @@ internal class OemSwitch(ctx: Context, private val accent: Int) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         track.set(0f, 0f, w, h)
-        val color = blend(offTrack, accent, p.coerceIn(0f, 1f))
+        val prog = phys.progress.coerceIn(0f, 1f)
+        val press = phys.press
+        val color = blend(offTrack, accent, prog)
         val drawTrack = { cv: Canvas ->
             paint.style = Paint.Style.FILL
             paint.shader = null
             paint.color = color
             cv.drawRoundRect(track, h / 2, h / 2, paint)
         }
-        drawTrack(c)
-        val s = 1f + 0.5f * press
-        val kw = 40 * d * s
-        val kh = 24 * d * s
-        val cx = 2 * d + 20 * d + 20 * d * p
+        val vel = phys.velocity / 50f
+        val sx = phys.scaleX / (1f - (vel * 0.75f).coerceIn(-0.2f, 0.2f))
+        val sy = phys.scaleY * (1f - (vel * 0.25f).coerceIn(-0.2f, 0.2f))
+        val cx = 2 * d + 20 * d * prog + 20 * d
+        val kw = 40 * d * sx
+        val kh = 24 * d * sy
         knob.set(cx - kw / 2, h / 2 - kh / 2, cx + kw / 2, h / 2 + kh / 2)
-        if (press > 0.01f) {
+        val bubble = press > 0.02f
+        if (bubble) {
             c.save()
             lens.cut(c, knob)
             drawTrack(c)
             c.restore()
-            lens.draw(c, knob, drawTrack)
+            val tsx = 2f / 3f + (0.75f - 2f / 3f) * press
+            val tsy = 0.75f * press
+            lens.draw(c, knob, 5 * d * press, 10 * d * press, true) { cv ->
+                cv.save()
+                cv.scale(tsx, tsy, knob.centerX(), knob.centerY())
+                drawTrack(cv)
+                cv.restore()
+            }
+        } else {
+            drawTrack(c)
         }
         paint.style = Paint.Style.FILL
         paint.color = Color.argb((255 * (1f - press)).toInt().coerceIn(0, 255), 255, 255, 255)
-        paint.setShadowLayer(4 * d, 0f, 1.5f * d, 0x22000000)
+        paint.setShadowLayer(4 * d, 0f, 1.5f * d, 0x0D000000)
         c.drawRoundRect(knob, kh / 2, kh / 2, paint)
         paint.clearShadowLayer()
-        val rim = c.saveLayerAlpha(knob.left - 4 * d, knob.top - 4 * d, knob.right + 4 * d, knob.bottom + 4 * d, (60 + 195 * press).toInt().coerceIn(0, 255))
-        c.glass(knob, paint, 0, d)
-        c.restoreToCount(rim)
+        c.rim(knob, press, paint, d)
+        c.innerShadow(knob, 4 * d * press, press, paint)
     }
 }
 
