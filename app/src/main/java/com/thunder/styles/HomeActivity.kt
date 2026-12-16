@@ -20,7 +20,7 @@ import android.widget.Toast
 class HomeActivity : Activity() {
     private lateinit var pal: Pal
 
-    private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int, val target: Class<*>? = null, val action: String? = null)
+    private class Item(val title: String, val sub: String, val kind: String, val c1: Int, val c2: Int, val target: Class<*>? = null, val action: String? = null, val pkg: String = "com.thunder.lockstyles", val missing: String = "Thunder Lock Styles is not installed")
 
     private val items = listOf(
         Item("Lock screen", "Clock, shortcuts and notifications", "lock", 0xFF6C7BFF.toInt(), 0xFF9B6BFF.toInt(), action = "com.thunder.lockstyles.action.SCREENS"),
@@ -37,7 +37,8 @@ class HomeActivity : Activity() {
         Item("Themes", "Complete looks in one tap", "theme", 0xFF475569.toInt(), 0xFF6C7BFF.toInt()),
         Item("Haptics", "Vibration feel and strength", "haptic", 0xFF3DDC97.toInt(), 0xFF5B7CFF.toInt()),
         Item("Animations", "App open, close and transitions", "play", 0xFFFFA24C.toInt(), 0xFFFF5E8A.toInt()),
-        Item("Status bar", "Layout, icons and battery style", "bar", 0xFF38BDF8.toInt(), 0xFF3A86FF.toInt())
+        Item("Status bar", "Signal and Wi-Fi icons", "bar", 0xFF38BDF8.toInt(), 0xFF3A86FF.toInt(),
+            action = "com.thunder.systemui.action.OPEN", pkg = "com.thunder.systemui", missing = "Thunder SystemUI is not installed")
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -199,10 +200,10 @@ class HomeActivity : Activity() {
             setPadding(dp(18), dp(18), dp(18), dp(16))
             setOnClickListener {
                 if (item.action != null) try {
-                    // the Lock screen page lives in Thunder Lock Styles (Screens)
-                    startActivity(Intent(item.action).setPackage("com.thunder.lockstyles"))
+                    // the Lock screen page lives in Thunder Lock Styles (Screens), the Status bar page in Thunder SystemUI
+                    startActivity(Intent(item.action).setPackage(item.pkg))
                 } catch (e: android.content.ActivityNotFoundException) {
-                    Toast.makeText(this@HomeActivity, "Thunder Lock Styles is not installed", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@HomeActivity, item.missing, Toast.LENGTH_LONG).show()
                 }
                 else if (item.target != null) try {
                     startActivity(Intent(this@HomeActivity, item.target))

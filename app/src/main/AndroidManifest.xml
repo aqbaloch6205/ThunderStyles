@@ -30,6 +30,7 @@
     <!-- Live page: lets the app list installed live wallpapers (package com.thunder.live.*) -->
     <queries>
         <package android:name="com.thunder.lockstyles" />
+        <package android:name="com.thunder.systemui" />
         <intent>
             <action android:name="android.service.wallpaper.WallpaperService" />
         </intent>
