@@ -12,7 +12,7 @@ import android.widget.SeekBar
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private fun Canvas.glass(r: RectF, p: Paint, fill: Int, d: Float) {
+internal fun Canvas.glass(r: RectF, p: Paint, fill: Int, d: Float) {
     val radius = r.height() / 2
     p.style = Paint.Style.FILL
     p.shader = null
@@ -36,11 +36,18 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lens = 0f
     private val glassLens = Lens()
+    var accent = 0xFF0A84FF.toInt()
     var spectrum: IntArray? = null
         set(v) { field = v; invalidate() }
     private var anim: ValueAnimator? = null
 
-    init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false }
+    init { setPadding((28 * d).toInt(), 0, (28 * d).toInt(), 0); splitTrack = false; clipToPadding = false }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        var v: android.view.ViewParent? = parent
+        repeat(3) { (v as? android.view.ViewGroup)?.clipChildren = false; v = v?.parent }
+    }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (44 * d).toInt())
 
@@ -66,7 +73,7 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
             p.style = Paint.Style.FILL
             p.color = 0x40808890
             c.drawRoundRect(l, y - 3 * d, r, y + 3 * d, 3 * d, 3 * d, p)
-            p.color = 0xFF0A84FF.toInt()
+            p.color = progressTintList?.defaultColor ?: accent
             c.drawRoundRect(l, y - 3 * d, x, y + 3 * d, 3 * d, 3 * d, p)
             spectrum?.let {
                 p.color = -1
@@ -76,22 +83,25 @@ internal class GlassSlider(ctx: Context) : SeekBar(ctx) {
             }
             Unit
         }
-        val hw = (20 + 9 * lens) * d
-        val hh = (12 + 8 * lens) * d
-        // clear glass at rest too: a faint sheen, the track is refracted through it
-        val alpha = (70 * (1 - 0.5f * lens)).toInt().coerceIn(0, 255)
+        val hw = 20 * (1f + 0.5f * lens) * d
+        val hh = 12 * (1f + 0.5f * lens) * d
         val knob = RectF(x - hw, y - hh, x + hw, y + hh)
-        canvas.save()
-        glassLens.cut(canvas, knob)
-        track(canvas)
-        canvas.restore()
-        glassLens.draw(canvas, knob, track)
+        // lens only while held: white at rest, clear glass (track refracted through it) when pressed
+        if (lens > 0.01f) {
+            canvas.save()
+            glassLens.cut(canvas, knob)
+            track(canvas)
+            canvas.restore()
+            glassLens.draw(canvas, knob, track)
+        }
         p.style = Paint.Style.FILL
-        p.color = Color.argb(alpha, 255, 255, 255)
+        p.color = Color.argb((255 * (1f - lens)).toInt().coerceIn(0, 255), 255, 255, 255)
         p.setShadowLayer(5 * d, 0f, 2 * d, 0x22000000)
         canvas.drawRoundRect(knob, hh, hh, p)
         p.clearShadowLayer()
-        canvas.glass(knob, p, Color.argb(alpha, 255, 255, 255), d)
+        val rim = canvas.saveLayerAlpha(knob.left - 4 * d, knob.top - 4 * d, knob.right + 4 * d, knob.bottom + 4 * d, (60 + 195 * lens).toInt().coerceIn(0, 255))
+        canvas.glass(knob, p, 0, d)
+        canvas.restoreToCount(rim)
     }
 }
 

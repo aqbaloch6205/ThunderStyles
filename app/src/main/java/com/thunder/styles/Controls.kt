@@ -6,6 +6,8 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
@@ -40,6 +42,7 @@ internal class Segment(
     private val trackBg = ctx.rounded(track, 100)
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.accent }
     private val rect = RectF()
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private var idle = pal.sub
     private var dispL = 0f
     private var dispR = 0f
@@ -106,14 +109,12 @@ internal class Segment(
             pill.style = Paint.Style.FILL
             pill.alpha = if (moving) 110 else 255
             c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, pill)
-            if (moving) {
-                pill.style = Paint.Style.STROKE
-                pill.strokeWidth = 2 * resources.displayMetrics.density
-                pill.color = Color.WHITE
-                c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, pill)
-                pill.color = pal.accent
-                postInvalidateOnAnimation()
-            }
+            if (moving) postInvalidateOnAnimation()
+            // glass pill: sheen + bright rim, both at rest and while it glides
+            sheen.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, intArrayOf(0x55FFFFFF, 0x0CFFFFFF, 0x22FFFFFF), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, sheen)
+            sheen.shader = null
+            c.glass(rect, sheen, 0, resources.displayMetrics.density)
         }
         super.dispatchDraw(c)
     }
@@ -154,13 +155,24 @@ internal class Segment(
     }
 }
 
-/** ColorOS-style switch: the thumb grows while it travels, the track fills with the accent. */
+/**
+ * Glass toggle, same as the Lock Styles one: capsule track (accent when on), a white capsule thumb that swells to a
+ * clear lens while it is held or dragged, so the track is refracted through it.
+ */
 internal class OemSwitch(ctx: Context, private val accent: Int) : View(ctx) {
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val rect = RectF()
+    private val d = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val track = RectF()
+    private val knob = RectF()
+    private val lens = Lens()
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private var p = 0f
+    private var press = 0f
     private var anim: ValueAnimator? = null
+    private var pressAnim: ValueAnimator? = null
+    private var downX = 0f
+    private var lastX = 0f
+    private var dragged = false
 
     var checked = false
         private set
@@ -168,47 +180,110 @@ internal class OemSwitch(ctx: Context, private val accent: Int) : View(ctx) {
         set(v) { field = v; invalidate() }
     var onChange: ((Boolean) -> Unit)? = null
 
-    init {
-        isClickable = true
-        setOnClickListener { setChecked(!checked, animate = true, notify = true) }
+    init { isClickable = true }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // the held thumb is bigger than the track: parents must not clip it
+        var v: android.view.ViewParent? = parent
+        repeat(3) { (v as? android.view.ViewGroup)?.clipChildren = false; v = v?.parent }
     }
 
     fun setChecked(v: Boolean, animate: Boolean, notify: Boolean) {
-        if (v == checked && !notify) return
+        val changed = v != checked
         checked = v
         anim?.cancel()
-        if (animate) {
-            anim = ValueAnimator.ofFloat(p, if (v) 1f else 0f).apply {
-                duration = 300
-                interpolator = Motion.fluid
+        val to = if (v) 1f else 0f
+        if (animate && p != to) {
+            anim = ValueAnimator.ofFloat(p, to).apply {
+                duration = 420
+                interpolator = Motion.spring
                 addUpdateListener { p = it.animatedValue as Float; invalidate() }
                 start()
             }
         } else {
-            p = if (v) 1f else 0f
+            p = to
             invalidate()
         }
-        if (notify) {
+        if (notify && changed) {
             performHapticFeedback(if (v) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF)
             onChange?.invoke(v)
         }
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(context.dp(54), context.dp(32))
+    private fun pressTo(v: Float) {
+        pressAnim?.cancel()
+        pressAnim = ValueAnimator.ofFloat(press, v).apply {
+            duration = 260
+            interpolator = Motion.spring
+            addUpdateListener { press = (it.animatedValue as Float).coerceIn(0f, 1f); invalidate() }
+            start()
+        }
     }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(context.dp(64), context.dp(28))
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val travel = 20 * d
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; lastX = e.x; dragged = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                anim?.cancel()
+                pressTo(1f)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragged && abs(e.x - downX) > slop) dragged = true
+                if (dragged) { p = (p + (e.x - lastX) / travel).coerceIn(0f, 1f); invalidate() }
+                lastX = e.x
+            }
+            MotionEvent.ACTION_UP -> {
+                pressTo(0f)
+                setChecked(if (dragged) p >= 0.5f else !checked, animate = true, notify = true)
+                if (!dragged) performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> { pressTo(0f); setChecked(checked, animate = true, notify = false) }
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        track.color = blend(offTrack, accent, p.coerceIn(0f, 1f))
-        rect.set(0f, 0f, w, h)
-        c.drawRoundRect(rect, h / 2, h / 2, track)
-        val d = resources.displayMetrics.density
-        val r = (10f + 2.5f * p) * d
-        val pad = h / 2
-        val cx = pad + (w - 2 * pad) * p
-        c.drawCircle(cx, h / 2, r, thumb)
+        track.set(0f, 0f, w, h)
+        val color = blend(offTrack, accent, p.coerceIn(0f, 1f))
+        val drawTrack = { cv: Canvas ->
+            paint.style = Paint.Style.FILL
+            paint.shader = null
+            paint.color = color
+            cv.drawRoundRect(track, h / 2, h / 2, paint)
+        }
+        drawTrack(c)
+        val s = 1f + 0.5f * press
+        val kw = 40 * d * s
+        val kh = 24 * d * s
+        val cx = 2 * d + 20 * d + 20 * d * p
+        knob.set(cx - kw / 2, h / 2 - kh / 2, cx + kw / 2, h / 2 + kh / 2)
+        if (press > 0.01f) {
+            c.save()
+            lens.cut(c, knob)
+            drawTrack(c)
+            c.restore()
+            lens.draw(c, knob, drawTrack)
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb((255 * (1f - press)).toInt().coerceIn(0, 255), 255, 255, 255)
+        paint.setShadowLayer(4 * d, 0f, 1.5f * d, 0x22000000)
+        c.drawRoundRect(knob, kh / 2, kh / 2, paint)
+        paint.clearShadowLayer()
+        val rim = c.saveLayerAlpha(knob.left - 4 * d, knob.top - 4 * d, knob.right + 4 * d, knob.bottom + 4 * d, (60 + 195 * press).toInt().coerceIn(0, 255))
+        c.glass(knob, paint, 0, d)
+        c.restoreToCount(rim)
     }
 }
 
@@ -340,8 +415,17 @@ internal class ApplyButton(ctx: Context, private val base: Int) : View(ctx) {
         val h = height.toFloat()
         val inset = (w - h) / 2f * morph
         rect.set(inset, 0f, w - inset, h)
-        fillP.color = blend(base, if (ok) 0xFF2EBD7A.toInt() else 0xFFE5484D.toInt(), mix)
+        val tone = blend(base, if (ok) 0xFF2EBD7A.toInt() else 0xFFE5484D.toInt(), mix)
+        fillP.shader = null
+        fillP.color = (tone and 0x00FFFFFF) or 0xE6000000.toInt()
+        fillP.setShadowLayer(8 * resources.displayMetrics.density, 0f, 3 * resources.displayMetrics.density, (tone and 0x00FFFFFF) or 0x40000000)
         c.drawRoundRect(rect, h / 2, h / 2, fillP)
+        fillP.clearShadowLayer()
+        // glass: soft sheen from the top and a bright rim, like the Lock Styles buttons
+        fillP.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0x55FFFFFF, 0x0CFFFFFF, 0x22FFFFFF), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(rect, h / 2, h / 2, fillP)
+        fillP.shader = null
+        c.glass(rect, fillP, 0, resources.displayMetrics.density)
 
         if (morph < 0.98f) {
             textP.alpha = (255 * (1f - morph).coerceIn(0f, 1f)).toInt()
