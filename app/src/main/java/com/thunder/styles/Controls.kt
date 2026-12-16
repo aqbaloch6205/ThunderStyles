@@ -107,10 +107,15 @@ internal class Segment(
         invalidate()
     }
 
+    // light idle labels mean the glass is dark (the preview panel switches tone with the picture)
+    private fun onDark() = Color.luminance(idle) > 0.5f
+
+    private fun labelAccent() = if (onDark()) blend(pal.accent, Color.WHITE, 0.45f) else pal.accent
+
     private fun paintLabels() {
         items.forEachIndexed { i, t ->
             val near = (1f - abs(phys.value - i)).coerceIn(0f, 1f)
-            t.setTextColor(blend(idle, pal.accent, near))
+            t.setTextColor(blend(idle, labelAccent(), near))
         }
     }
 
@@ -155,7 +160,7 @@ internal class Segment(
         val h = pillRect.height()
         paint.style = Paint.Style.FILL
         paint.shader = null
-        paint.color = if (pal.night) Color.argb((255 * 0.12f * (1f - press)).toInt(), 255, 255, 255)
+        paint.color = if (onDark()) Color.argb((255 * 0.12f * (1f - press)).toInt(), 255, 255, 255)
         else Color.argb((255 * 0.08f * (1f - press)).toInt(), 0, 0, 0)
         c.drawRoundRect(pillRect, h / 2, h / 2, paint)
         val bubble = press > 0.02f
@@ -168,7 +173,7 @@ internal class Segment(
             lens.draw(c, pillRect, 10 * d * press, 14 * d * press, true) { cv ->
                 items.forEach { t ->
                     labelPaint.set(t.paint)
-                    labelPaint.color = pal.accent
+                    labelPaint.color = labelAccent()
                     labelPaint.textAlign = Paint.Align.CENTER
                     val cx = t.left + t.width / 2f
                     val cy = t.top + t.height / 2f
@@ -518,6 +523,7 @@ internal class ApplyButton(ctx: Context, private val base: Int) : View(ctx) {
         val h = height.toFloat()
         val inset = (w - h) / 2f * morph
         rect.set(inset, 0f, w - inset, h)
+        fillP.style = Paint.Style.FILL
         val tone = blend(base, if (ok) 0xFF2EBD7A.toInt() else 0xFFE5484D.toInt(), mix)
         fillP.shader = null
         fillP.color = (tone and 0x00FFFFFF) or 0xE6000000.toInt()

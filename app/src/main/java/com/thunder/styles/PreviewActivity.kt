@@ -228,7 +228,8 @@ class PreviewActivity : Activity() {
         autoText.addView(autoTitle)
         autoText.addView(autoSub)
         autoBox.addView(autoText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(12) })
-        autoSwitch = OemSwitch(this, 0xFF30D158.toInt()).apply { onChange = { on -> setAuto(on) } }
+        // the switch only picks what Apply will do; nothing is set until Apply is pressed
+        autoSwitch = OemSwitch(this, 0xFF30D158.toInt())
         autoBox.addView(autoSwitch)
         panel.addView(autoBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -508,22 +509,29 @@ class PreviewActivity : Activity() {
     private fun applyWallpaper() {
         if (busy) return
         val f = fileAt(index) ?: return
-        val which = targets[segTarget.index]
-        val d = designs[index]
         val photo = galleryName
+        val d = designs[index]
+        // Auto light / dark is applied here, by the Apply button, and not when the switch is flipped
+        val auto = autoSwitch.checked && photo == null && !custom
+        val which = if (auto) Applier.BOTH else targets[segTarget.index]
+        val night = isNight(this)
+        val file = if (auto) (d.file(night) ?: f) else f
         busy = true
         applyBtn.busy()
         val t0 = SystemClock.uptimeMillis()
         val app = applicationContext
         Thread {
-            val ok = Applier.apply(app, f, which)
+            val ok = Applier.apply(app, file, which)
             if (ok) {
+                val p = Prefs.of(app)
                 if (photo != null) {
                     Recents.add(app, "g", photo)
                     // otherwise "Auto light / dark" would replace the picked photo
-                    Prefs.of(app).edit().putBoolean("auto_on", false).apply()
+                    p.edit().putBoolean("auto_on", false).apply()
                 } else {
                     Recents.add(app, "d", d.id)
+                    if (auto) p.edit().putBoolean("auto_on", true).putString("auto_id", d.id).putBoolean("auto_last", night).apply()
+                    else p.edit().putBoolean("auto_on", false).apply()
                 }
             }
             runOnUiThread {
@@ -533,25 +541,6 @@ class PreviewActivity : Activity() {
                     busy = false
                     applyBtn.finish(ok)
                 }, wait)
-            }
-        }.start()
-    }
-
-    private fun setAuto(on: Boolean) {
-        val p = Prefs.of(this)
-        if (!on) {
-            p.edit().putBoolean("auto_on", false).apply()
-            return
-        }
-        val d = designs[index]
-        p.edit().putBoolean("auto_on", true).putString("auto_id", d.id).remove("auto_last").apply()
-        val n = isNight(this)
-        val f = d.file(n) ?: return
-        val app = applicationContext
-        Thread {
-            if (Applier.apply(app, f, Applier.BOTH)) {
-                p.edit().putBoolean("auto_last", n).apply()
-                Recents.add(app, "d", d.id)
             }
         }.start()
     }
