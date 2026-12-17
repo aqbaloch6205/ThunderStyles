@@ -37,7 +37,7 @@ class HomeActivity : Activity() {
         Item("Themes", "Complete looks in one tap", "theme", 0xFF475569.toInt(), 0xFF6C7BFF.toInt()),
         Item("Haptics", "Vibration feel and strength", "haptic", 0xFF3DDC97.toInt(), 0xFF5B7CFF.toInt()),
         Item("Animations", "App open, close and transitions", "play", 0xFFFFA24C.toInt(), 0xFFFF5E8A.toInt()),
-        Item("Status bar", "Signal and Wi-Fi icons", "bar", 0xFF38BDF8.toInt(), 0xFF3A86FF.toInt(),
+        Item("System UI", "Status bar, notifications and more", "sysui", 0xFF38BDF8.toInt(), 0xFF3A86FF.toInt(),
             action = "com.thunder.systemui.action.OPEN", pkg = "com.thunder.systemui", missing = "Thunder SystemUI is not installed")
     )
 
@@ -200,7 +200,7 @@ class HomeActivity : Activity() {
             setPadding(dp(18), dp(18), dp(18), dp(16))
             setOnClickListener {
                 if (item.action != null) try {
-                    // the Lock screen page lives in Thunder Lock Styles (Screens), the Status bar page in Thunder SystemUI
+                    // the Lock screen page lives in Thunder Lock Styles (Screens), the System UI page (Status bar, notifications ...) in Thunder SystemUI
                     startActivity(Intent(item.action).setPackage(item.pkg))
                 } catch (e: android.content.ActivityNotFoundException) {
                     Toast.makeText(this@HomeActivity, item.missing, Toast.LENGTH_LONG).show()

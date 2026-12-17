@@ -4,8 +4,8 @@
 
 **Home:** big Styles title, a Wallpapers hero card (three fanned posters) and a 2-column grid of "Soon" cards (Lock screen,
 Always-on display, Fingerprint, Notification sounds, Ringtones, Clock, Icons, Glass, Fonts, Accent colour, Themes, Haptics,
-Animations, Status bar). Icons are drawn in code (`Glyph` in `UiKit.kt`); a new card is one line in `HomeActivity.items`.
-Live now: Wallpapers, Unlock style, Always-on display, Lock screen and Status bar (opens Thunder SystemUI, `com.thunder.systemui.action.OPEN`). The look follows the OEM (ColorOS-style) geometry: 28-32 dp corners, pill controls, one set of motion curves (`Motion` in `Look.kt`).
+Animations, System UI). Icons are drawn in code (`Glyph` in `UiKit.kt`); a new card is one line in `HomeActivity.items`.
+Live now: Wallpapers, Unlock style, Always-on display, Lock screen and System UI (opens the Thunder SystemUI hub: Status bar first, notifications and more follow, `com.thunder.systemui.action.OPEN`). The look follows the OEM (ColorOS-style) geometry: 28-32 dp corners, pill controls, one set of motion curves (`Motion` in `Look.kt`).
 List sections and cards are frosted over a soft `Aurora` backdrop (`FrostDrawable`); the preview panel is live frosted glass (`GlassBox`).
 
 **System app, no app-drawer icon:** `HomeActivity` has no LAUNCHER category. The engine's home edit bar ("Wallpaper & style")

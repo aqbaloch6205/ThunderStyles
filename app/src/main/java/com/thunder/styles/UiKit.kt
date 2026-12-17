@@ -282,6 +282,13 @@ internal class Glyph(ctx: Context, private val kind: String, tint: Int = Color.W
                 c.drawLine(14f, 10f, 17.5f, 10f, line)
                 c.drawLine(6.5f, 14f, 17.5f, 14f, line)
             }
+            "sysui" -> {
+                c.drawRoundRect(5f, 2.5f, 19f, 21.5f, 3.5f, 3.5f, line)
+                c.drawLine(8.5f, 6.5f, 11f, 6.5f, line)
+                c.drawLine(14f, 6.5f, 15.5f, 6.5f, line)
+                c.drawRoundRect(8f, 10f, 16f, 14f, 1.8f, 1.8f, line)
+                c.drawLine(8.5f, 17.5f, 15.5f, 17.5f, line)
+            }
             "play" -> {
                 c.drawCircle(12f, 12f, 9f, line)
                 val p = Path().apply { moveTo(10f, 8f); lineTo(16f, 12f); lineTo(10f, 16f); close() }
